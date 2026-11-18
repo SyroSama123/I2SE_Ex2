@@ -4,7 +4,7 @@ import { io } from "socket.io-client";
 import {
   GraduationCap, Radio, Users, MessageCircle, BarChart3, Send, Plus,
   CircleHelp, Lightbulb, MessageSquare, Wifi, WifiOff, X, Check,
-  Presentation, BookOpen, ChevronDown, Sparkles
+  Presentation, BookOpen, ChevronDown, Sparkles, LogOut
 } from "lucide-react";
 
 const SERVER =
@@ -51,14 +51,11 @@ export default function App() {
 
   const [voted, setVoted] = useState(false);
 
-  // Socket event listeners.
   useEffect(() => {
     const onConnect = () => setConnected(true);
     const onDisconnect = () => setConnected(false);
 
-    const onState = (next) => {
-      setState(next);
-    };
+    const onState = (next) => setState(next);
 
     const onNew = (item) => {
       setState((s) => ({
@@ -80,21 +77,36 @@ export default function App() {
     };
   }, []);
 
-  // Reset the local voting state whenever a new poll is created.
   useEffect(() => {
     setVoted(false);
   }, [state.poll?.id]);
 
-  // Automatically clear toast notifications.
   useEffect(() => {
     if (!toast) return;
 
     const timer = setTimeout(() => setToast(""), 2600);
-
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Join a lecture.
+  // Leave the lecture and return to the join screen.
+  const leaveLecture = () => {
+    socket.disconnect();
+
+    setJoined(false);
+    setConnected(false);
+    setState({
+      messages: [],
+      poll: null,
+      participants: 0,
+    });
+
+    setVoted(false);
+    setMessage("");
+    setError("");
+    setToast("");
+    setPollOpen(false);
+  };
+
   const join = () => {
     setError("");
     socket.connect();
@@ -117,26 +129,20 @@ export default function App() {
     }
   };
 
-  // Send a chat message.
   const sendMessage = (e) => {
     e.preventDefault();
 
     if (!message.trim()) return;
 
-    socket.emit(
-      "chat:send",
-      { kind, body: message },
-      (res) => {
-        if (!res?.ok) {
-          setToast(res?.error || "Message could not be sent.");
-        } else {
-          setMessage("");
-        }
+    socket.emit("chat:send", { kind, body: message }, (res) => {
+      if (!res?.ok) {
+        setToast(res?.error || "Message could not be sent.");
+      } else {
+        setMessage("");
       }
-    );
+    });
   };
 
-  // Create a poll.
   const createPoll = (e) => {
     e.preventDefault();
 
@@ -145,31 +151,23 @@ export default function App() {
       .map((x) => x.trim())
       .filter(Boolean);
 
-    socket.emit(
-      "poll:create",
-      { question: pollQuestion, options },
-      (res) => {
-        if (!res?.ok) {
-          return setToast(res?.error || "Could not create poll.");
-        }
-
-        setPollOpen(false);
-        setVoted(false);
-        setToast("Poll published to the lecture.");
+    socket.emit("poll:create", { question: pollQuestion, options }, (res) => {
+      if (!res?.ok) {
+        return setToast(res?.error || "Could not create poll.");
       }
-    );
+
+      setPollOpen(false);
+      setVoted(false);
+      setToast("Poll published to the lecture.");
+    });
   };
 
-  // Submit a student vote.
   const vote = (index) => {
     if (!state.poll) return;
 
     socket.emit(
       "poll:vote",
-      {
-        pollId: state.poll.id,
-        optionIndex: index,
-      },
+      { pollId: state.poll.id, optionIndex: index },
       (res) => {
         if (!res?.ok) {
           setToast(res?.error || "Vote could not be submitted.");
@@ -181,8 +179,7 @@ export default function App() {
     );
   };
 
-  // Close the current poll.
-  const closePoll = () => {
+  const closePoll = () =>
     socket.emit("poll:close", {}, (res) => {
       if (!res?.ok) {
         setToast(res?.error || "Could not close poll.");
@@ -190,19 +187,15 @@ export default function App() {
         setToast("Poll closed.");
       }
     });
-  };
 
   const totalVotes = state.poll?.totalVotes || 0;
   const myRole = form.role;
 
-  // Lecturers always see results.
-  // Students see results after voting or after the poll closes.
   const showPollResults =
     myRole === "Lecturer" ||
     voted ||
     state.poll?.active === false;
 
-  // Join screen.
   if (!joined) {
     return (
       <div className="join-page">
@@ -214,9 +207,7 @@ export default function App() {
             <GraduationCap size={27} />
           </div>
 
-          <div className="eyebrow">
-            UNIVERSITY LEARNING PLATFORM
-          </div>
+          <div className="eyebrow">UNIVERSITY LEARNING PLATFORM</div>
 
           <h1>
             Make every lecture
@@ -280,16 +271,11 @@ export default function App() {
               </label>
             </div>
 
-            <button
-              className="primary join-button"
-              type="submit"
-            >
+            <button className="primary join-button" type="submit">
               Enter lecture <span>→</span>
             </button>
 
-            {error && (
-              <div className="error-text">{error}</div>
-            )}
+            {error && <div className="error-text">{error}</div>}
           </form>
 
           <div className="join-foot">
@@ -307,7 +293,6 @@ export default function App() {
     );
   }
 
-  // Main lecture dashboard.
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -315,7 +300,6 @@ export default function App() {
           <div className="brand-mark small">
             <GraduationCap size={21} />
           </div>
-
           <span>
             Lecture<span className="brand-accent">Hub</span>
           </span>
@@ -324,8 +308,7 @@ export default function App() {
         <div className="side-label">WORKSPACE</div>
 
         <div className="nav-item active">
-          <BookOpen size={17} />
-          Current lecture
+          <BookOpen size={17} /> Current lecture
         </div>
 
         <div className="lecture-mini">
@@ -350,18 +333,10 @@ export default function App() {
             <button
               className="icon-btn"
               title="Leave lecture"
-              onClick={() => {
-                socket.disconnect();
-                setJoined(false);
-                setState({
-                  messages: [],
-                  poll: null,
-                  participants: 0,
-                });
-                setVoted(false);
-              }}
+              aria-label="Leave lecture"
+              onClick={leaveLecture}
             >
-              <ChevronDown size={16} />
+              <LogOut size={16} />
             </button>
           </div>
         </div>
@@ -375,14 +350,19 @@ export default function App() {
 
           <div className="top-actions">
             <div className={`connection ${connected ? "online" : ""}`}>
-              {connected ? (
-                <Wifi size={14} />
-              ) : (
-                <WifiOff size={14} />
-              )}
-
+              {connected ? <Wifi size={14} /> : <WifiOff size={14} />}
               {connected ? "Connected" : "Reconnecting"}
             </div>
+
+            {/* Logout button: accessible on mobile and desktop */}
+            <button
+              className="icon-btn"
+              title="Leave lecture"
+              aria-label="Leave lecture"
+              onClick={leaveLecture}
+            >
+              <LogOut size={17} />
+            </button>
 
             <div className="top-avatar">
               {form.name.slice(0, 1).toUpperCase()}
@@ -399,14 +379,11 @@ export default function App() {
 
               <h2>
                 {form.code}{" "}
-                <span className="course-muted">
-                  · Lecture room
-                </span>
+                <span className="course-muted">· Lecture room</span>
               </h2>
 
               <p>
-                Welcome in. Join the discussion and make your
-                voice heard.
+                Welcome in. Join the discussion and make your voice heard.
               </p>
             </div>
 
@@ -449,7 +426,6 @@ export default function App() {
           </section>
 
           <div className="workspace-grid">
-            {/* CHAT */}
             <section className="panel chat-panel">
               <div className="panel-head">
                 <div>
@@ -469,34 +445,23 @@ export default function App() {
                     <div className="empty-icon">
                       <MessageSquare />
                     </div>
-
                     <b>Start the conversation</b>
-
                     <p>
-                      Be the first to ask a question or share
-                      an idea.
+                      Be the first to ask a question or share an idea.
                     </p>
                   </div>
                 ) : (
                   state.messages.map((item) => (
-                    <ChatMessage
-                      key={item.id}
-                      item={item}
-                    />
+                    <ChatMessage key={item.id} item={item} />
                   ))
                 )}
               </div>
 
-              <form
-                className="composer"
-                onSubmit={sendMessage}
-              >
+              <form className="composer" onSubmit={sendMessage}>
                 <div className="composer-tools">
                   <button
                     type="button"
-                    className={`type-chip ${
-                      kind === "question" ? "selected" : ""
-                    }`}
+                    className={`type-chip ${kind === "question" ? "selected" : ""}`}
                     onClick={() => setKind("question")}
                   >
                     <CircleHelp size={14} /> Question
@@ -504,9 +469,7 @@ export default function App() {
 
                   <button
                     type="button"
-                    className={`type-chip ${
-                      kind === "suggestion" ? "selected" : ""
-                    }`}
+                    className={`type-chip ${kind === "suggestion" ? "selected" : ""}`}
                     onClick={() => setKind("suggestion")}
                   >
                     <Lightbulb size={14} /> Suggestion
@@ -514,9 +477,7 @@ export default function App() {
 
                   <button
                     type="button"
-                    className={`type-chip ${
-                      kind === "message" ? "selected" : ""
-                    }`}
+                    className={`type-chip ${kind === "message" ? "selected" : ""}`}
                     onClick={() => setKind("message")}
                   >
                     <MessageSquare size={14} /> Message
@@ -541,13 +502,12 @@ export default function App() {
                 </div>
 
                 <div className="composer-hint">
-                  Keep it constructive. Your message is visible
-                  to everyone in this lecture.
+                  Keep it constructive. Your message is visible to everyone
+                  in this lecture.
                 </div>
               </form>
             </section>
 
-            {/* POLL AND SUPPORTING CONTENT */}
             <aside className="right-column">
               <section className="panel poll-panel">
                 <div className="panel-head">
@@ -556,11 +516,7 @@ export default function App() {
                     <p>Participate in the lecture</p>
                   </div>
 
-                  <div
-                    className={`poll-status ${
-                      state.poll?.active ? "active" : ""
-                    }`}
-                  >
+                  <div className={`poll-status ${state.poll?.active ? "active" : ""}`}>
                     <span />
                     {state.poll
                       ? state.poll.active
@@ -575,12 +531,9 @@ export default function App() {
                     <div className="poll-empty-icon">
                       <BarChart3 />
                     </div>
-
                     <b>No active poll</b>
-
                     <p>
-                      When your lecturer launches a poll, it
-                      will appear here.
+                      When your lecturer launches a poll, it will appear here.
                     </p>
                   </div>
                 ) : (
@@ -591,21 +544,16 @@ export default function App() {
 
                     <div className="poll-options">
                       {state.poll.options.map((option, i) => {
-                        const votes =
-                          state.poll.votes?.[i] ?? 0;
+                        const votes = state.poll.votes?.[i] ?? 0;
 
                         const percent = totalVotes
-                          ? Math.round(
-                              (votes / totalVotes) * 100
-                            )
+                          ? Math.round((votes / totalVotes) * 100)
                           : 0;
 
                         return (
                           <button
                             key={i}
-                            className={`poll-option ${
-                              showPollResults ? "results" : ""
-                            }`}
+                            className={`poll-option ${showPollResults ? "results" : ""}`}
                             disabled={
                               !state.poll.active ||
                               myRole !== "Student" ||
@@ -625,11 +573,7 @@ export default function App() {
 
                             {showPollResults && (
                               <span className="result-track">
-                                <span
-                                  style={{
-                                    width: `${percent}%`,
-                                  }}
-                                />
+                                <span style={{ width: `${percent}%` }} />
                               </span>
                             )}
                           </button>
@@ -639,16 +583,14 @@ export default function App() {
 
                     <div className="poll-foot">
                       <span>
-                        {totalVotes}{" "}
-                        {totalVotes === 1 ? "vote" : "votes"}
+                        {totalVotes} {totalVotes === 1 ? "vote" : "votes"}
                       </span>
 
                       {state.poll.active ? (
                         myRole === "Student" ? (
                           voted ? (
                             <span className="voted">
-                              <Check size={13} />
-                              Vote submitted
+                              <Check size={13} /> Vote submitted
                             </span>
                           ) : (
                             <span>Select an answer</span>
@@ -691,12 +633,11 @@ export default function App() {
                 <div className="tip-icon">
                   <Sparkles size={17} />
                 </div>
-
                 <div>
                   <b>A better way to learn</b>
                   <p>
-                    Ask questions as they come up. Your lecturer
-                    can address them during the session.
+                    Ask questions as they come up. Your lecturer can address
+                    them during the session.
                   </p>
                 </div>
               </section>
@@ -704,15 +645,12 @@ export default function App() {
               <div className="room-info">
                 <span>LECTURE CODE</span>
                 <b>{form.code}</b>
-
                 <button
                   onClick={() =>
                     navigator.clipboard
                       ?.writeText(form.code)
                       .then(() => setToast("Lecture code copied."))
-                      .catch(() =>
-                        setToast("Could not copy lecture code.")
-                      )
+                      .catch(() => setToast("Could not copy lecture code."))
                   }
                 >
                   Copy code
@@ -730,7 +668,6 @@ export default function App() {
         </div>
       </main>
 
-      {/* CREATE POLL MODAL */}
       {pollOpen && (
         <div
           className="modal-backdrop"
@@ -760,9 +697,7 @@ export default function App() {
               Question
               <input
                 value={pollQuestion}
-                onChange={(e) =>
-                  setPollQuestion(e.target.value)
-                }
+                onChange={(e) => setPollQuestion(e.target.value)}
                 required
                 maxLength={240}
               />
@@ -774,16 +709,13 @@ export default function App() {
               <textarea
                 rows={4}
                 value={pollOptions}
-                onChange={(e) =>
-                  setPollOptions(e.target.value)
-                }
+                onChange={(e) => setPollOptions(e.target.value)}
                 required
               />
             </label>
 
             <div className="modal-note">
-              Your poll will immediately appear for everyone
-              in this lecture.
+              Your poll will immediately appear for everyone in this lecture.
             </div>
 
             <div className="modal-actions">
@@ -803,7 +735,6 @@ export default function App() {
         </div>
       )}
 
-      {/* TOAST NOTIFICATION */}
       {toast && (
         <div className="toast">
           <Check size={15} />
@@ -818,7 +749,6 @@ function Stat({ icon, label, value, note }) {
   return (
     <div className="stat-card">
       <div className="stat-icon">{icon}</div>
-
       <div className="stat-copy">
         <span>{label}</span>
         <b>{value}</b>
@@ -842,11 +772,7 @@ function ChatMessage({ item }) {
 
   return (
     <article className="chat-message">
-      <div
-        className={`message-avatar ${
-          isLecturer ? "lecturer" : ""
-        }`}
-      >
+      <div className={`message-avatar ${isLecturer ? "lecturer" : ""}`}>
         {isLecturer ? (
           <Presentation size={17} />
         ) : (
