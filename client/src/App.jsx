@@ -1,10 +1,10 @@
-
 import { useEffect, useState } from "react";
 import { io } from "socket.io-client";
 import {
   GraduationCap, Radio, Users, MessageCircle, BarChart3, Send, Plus,
   CircleHelp, Lightbulb, MessageSquare, Wifi, WifiOff, X, Check,
-  Presentation, BookOpen, ChevronDown, Sparkles, LogOut
+  Presentation, BookOpen, Sparkles, LogOut, Upload, FileAudio,
+  FileVideo, Clock, AlertCircle, ChevronDown, ChevronUp, FileText
 } from "lucide-react";
 
 const SERVER =
@@ -19,22 +19,33 @@ const initialForm = {
   code: "CS101",
 };
 
+const initialState = {
+  messages: [],
+  poll: null,
+  participants: 0,
+  recordings: [],
+};
+
 const timeLabel = (iso) =>
   new Date(iso).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
   });
 
+const formatFileSize = (bytes) => {
+  if (!bytes) return "Unknown size";
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
 export default function App() {
   const [form, setForm] = useState(initialForm);
   const [joined, setJoined] = useState(false);
   const [connected, setConnected] = useState(false);
 
-  const [state, setState] = useState({
-    messages: [],
-    poll: null,
-    participants: 0,
-  });
+  const [state, setState] = useState(initialState);
 
   const [message, setMessage] = useState("");
   const [kind, setKind] = useState("question");
@@ -51,11 +62,21 @@ export default function App() {
 
   const [voted, setVoted] = useState(false);
 
+  // Recording feature state.
+  const [selectedRecording, setSelectedRecording] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [expandedRecordings, setExpandedRecordings] = useState([]);
+
   useEffect(() => {
     const onConnect = () => setConnected(true);
     const onDisconnect = () => setConnected(false);
 
-    const onState = (next) => setState(next);
+    const onState = (next) =>
+      setState({
+        ...initialState,
+        ...next,
+        recordings: next.recordings ?? [],
+      });
 
     const onNew = (item) => {
       setState((s) => ({
@@ -94,17 +115,17 @@ export default function App() {
 
     setJoined(false);
     setConnected(false);
-    setState({
-      messages: [],
-      poll: null,
-      participants: 0,
-    });
+    setState(initialState);
 
     setVoted(false);
     setMessage("");
     setError("");
     setToast("");
     setPollOpen(false);
+
+    setSelectedRecording(null);
+    setUploading(false);
+    setExpandedRecordings([]);
   };
 
   const join = () => {
@@ -117,7 +138,12 @@ export default function App() {
           return setError(res?.error || "Could not join lecture.");
         }
 
-        setState(res.state);
+        setState({
+          ...initialState,
+          ...res.state,
+          recordings: res.state?.recordings ?? [],
+        });
+
         setJoined(true);
         setVoted(false);
       });
@@ -187,6 +213,67 @@ export default function App() {
         setToast("Poll closed.");
       }
     });
+
+  // Upload a lecture recording to the backend.
+  const uploadRecording = async (e) => {
+    e.preventDefault();
+
+    if (!selectedRecording) {
+      setToast("Please select a recording first.");
+      return;
+    }
+
+    if (
+      !selectedRecording.type.startsWith("audio/") &&
+      !selectedRecording.type.startsWith("video/")
+    ) {
+      setToast("Please select a valid audio or video file.");
+      return;
+    }
+
+    setUploading(true);
+
+    try {
+      const data = new FormData();
+      data.append("recording", selectedRecording);
+
+      const response = await fetch(
+        `${SERVER}/api/lectures/${encodeURIComponent(form.code)}/recordings`,
+        {
+          method: "POST",
+          headers: {
+            "x-user-role": form.role,
+          },
+          body: data,
+        }
+      );
+
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "The recording could not be uploaded."
+        );
+      }
+
+      setSelectedRecording(null);
+      setToast("Recording uploaded. AI processing has started.");
+
+      // The backend broadcasts recording status updates through Socket.IO.
+    } catch (err) {
+      setToast(err.message || "Recording upload failed.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const toggleRecording = (id) => {
+    setExpandedRecordings((current) =>
+      current.includes(id)
+        ? current.filter((item) => item !== id)
+        : [...current, id]
+    );
+  };
 
   const totalVotes = state.poll?.totalVotes || 0;
   const myRole = form.role;
@@ -354,7 +441,6 @@ export default function App() {
               {connected ? "Connected" : "Reconnecting"}
             </div>
 
-            {/* Logout button: accessible on mobile and desktop */}
             <button
               className="icon-btn"
               title="Leave lecture"
@@ -625,6 +711,235 @@ export default function App() {
                         Close current poll
                       </button>
                     )}
+                  </div>
+                )}
+              </section>
+
+              {/* Lecture recordings and AI summaries */}
+              <section className="panel recordings-panel">
+                <div className="panel-head">
+                  <div>
+                    <h3>Lecture recordings</h3>
+                    <p>Recordings and AI-generated summaries</p>
+                  </div>
+
+                  <div className="recording-count">
+                    <FileText size={14} />
+                    {state.recordings.length}
+                  </div>
+                </div>
+
+                {myRole === "Lecturer" && (
+                  <form
+                    className="recording-upload"
+                    onSubmit={uploadRecording}
+                  >
+                    <label
+                      className={`recording-dropzone ${selectedRecording ? "has-file" : ""}`}
+                    >
+                      <input
+                        type="file"
+                        accept="audio/*,video/*"
+                        onChange={(e) =>
+                          setSelectedRecording(e.target.files?.[0] || null)
+                        }
+                        disabled={uploading}
+                      />
+
+                      <div className="recording-upload-icon">
+                        <Upload size={21} />
+                      </div>
+
+                      <b>
+                        {selectedRecording
+                          ? selectedRecording.name
+                          : "Upload a lecture recording"}
+                      </b>
+
+                      <span>
+                        {selectedRecording
+                          ? formatFileSize(selectedRecording.size)
+                          : "Choose an audio or video file"}
+                      </span>
+                    </label>
+
+                    <button
+                      type="submit"
+                      className="primary full"
+                      disabled={!selectedRecording || uploading}
+                    >
+                      {uploading ? (
+                        <>
+                          <span className="upload-spinner" />
+                          Uploading...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles size={16} />
+                          Upload and generate summary
+                        </>
+                      )}
+                    </button>
+
+                    <p className="recording-upload-hint">
+                      AI will transcribe and summarize the recording.
+                    </p>
+                  </form>
+                )}
+
+                {state.recordings.length === 0 ? (
+                  <div className="recordings-empty">
+                    <FileAudio size={23} />
+                    <b>No recordings yet</b>
+                    <p>
+                      {myRole === "Lecturer"
+                        ? "Upload a recording to create an AI-powered lecture summary."
+                        : "Your lecturer's uploaded recordings and summaries will appear here."}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="recording-list">
+                    {state.recordings.map((recording) => {
+                      const expanded = expandedRecordings.includes(recording.id);
+                      const summary = recording.summary;
+
+                      return (
+                        <article
+                          className="recording-item"
+                          key={recording.id}
+                        >
+                          <div className="recording-item-head">
+                            <div className="recording-file-icon">
+                              {recording.mimeType?.startsWith("video/") ? (
+                                <FileVideo size={19} />
+                              ) : (
+                                <FileAudio size={19} />
+                              )}
+                            </div>
+
+                            <div className="recording-file-info">
+                              <b title={recording.filename}>
+                                {recording.filename}
+                              </b>
+                              <small>
+                                {formatFileSize(recording.size)}
+                              </small>
+                            </div>
+                          </div>
+
+                          <div className={`recording-status ${recording.status}`}>
+                            {recording.status === "completed" ? (
+                              <Check size={14} />
+                            ) : recording.status === "failed" ? (
+                              <AlertCircle size={14} />
+                            ) : (
+                              <Clock size={14} />
+                            )}
+
+                            {recording.status === "completed"
+                              ? "Summary ready"
+                              : recording.status === "failed"
+                                ? "Processing failed"
+                                : recording.status === "processing"
+                                  ? "Generating AI summary..."
+                                  : "Uploaded"}
+                          </div>
+
+                          {recording.status === "failed" && recording.error && (
+                            <p className="recording-error">
+                              {recording.error}
+                            </p>
+                          )}
+
+                          {recording.status === "completed" && summary && (
+                            <>
+                              <button
+                                className="summary-toggle"
+                                onClick={() => toggleRecording(recording.id)}
+                              >
+                                <FileText size={15} />
+                                {expanded ? "Hide summary" : "View AI summary"}
+                                {expanded ? (
+                                  <ChevronUp size={15} />
+                                ) : (
+                                  <ChevronDown size={15} />
+                                )}
+                              </button>
+
+                              {expanded && (
+                                <div className="recording-summary">
+                                  {summary.overview && (
+                                    <div className="summary-section">
+                                      <h4>Overview</h4>
+                                      <p>{summary.overview}</p>
+                                    </div>
+                                  )}
+
+                                  {summary.keyPoints?.length > 0 && (
+                                    <div className="summary-section">
+                                      <h4>Key points</h4>
+                                      <ul>
+                                        {summary.keyPoints.map((point, i) => (
+                                          <li key={i}>{point}</li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+
+                                  {summary.definitions?.length > 0 && (
+                                    <div className="summary-section">
+                                      <h4>Definitions</h4>
+                                      {summary.definitions.map((item, i) => (
+                                        <div
+                                          className="summary-definition"
+                                          key={i}
+                                        >
+                                          <b>{item.term}</b>
+                                          <p>{item.definition}</p>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+
+                                  {summary.sections?.length > 0 && (
+                                    <div className="summary-section">
+                                      <h4>Lecture sections</h4>
+                                      <div className="summary-timeline">
+                                        {summary.sections.map((section, i) => (
+                                          <div
+                                            className="summary-timeline-item"
+                                            key={i}
+                                          >
+                                            <span className="timeline-time">
+                                              {section.timestamp || "—"}
+                                            </span>
+                                            <div>
+                                              <b>{section.title}</b>
+                                              <p>{section.summary}</p>
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {summary.studyPoints?.length > 0 && (
+                                    <div className="summary-section">
+                                      <h4>Study points</h4>
+                                      <ul>
+                                        {summary.studyPoints.map((point, i) => (
+                                          <li key={i}>{point}</li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </article>
+                      );
+                    })}
                   </div>
                 )}
               </section>
