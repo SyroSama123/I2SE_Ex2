@@ -5,12 +5,15 @@ import { Server } from "socket.io";
 import { randomUUID } from "node:crypto";
 
 const app = express();
-app.use(cors({ origin: process.env.CLIENT_ORIGIN?.split(",") ?? ["http://localhost:5173"] }));
+// Development default: allow the phone/browser on the same LAN to reach the API.
+// Set CLIENT_ORIGIN to an explicit comma-separated allowlist before deployment.
+const allowedOrigins = process.env.CLIENT_ORIGIN?.split(",").map(x => x.trim());
+app.use(cors({ origin: allowedOrigins?.length ? allowedOrigins : true }));
 app.get("/health", (_req, res) => res.json({ ok: true, service: "lecturehub" }));
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
-  cors: { origin: process.env.CLIENT_ORIGIN?.split(",") ?? ["http://localhost:5173"], methods: ["GET", "POST"] }
+  cors: { origin: allowedOrigins?.length ? allowedOrigins : true, methods: ["GET", "POST"] }
 });
 
 // Prototype-only in-memory state. Replace with PostgreSQL before production.

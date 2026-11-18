@@ -6,7 +6,7 @@ import {
   Presentation, BookOpen, ChevronDown, Sparkles
 } from "lucide-react";
 
-const SERVER = import.meta.env.VITE_SERVER_URL || "http://localhost:4000";
+const SERVER = import.meta.env.VITE_SERVER_URL || `${window.location.protocol}//${window.location.hostname}:4000`;
 const socket = io(SERVER, { autoConnect: false });
 
 const initialForm = { name: "Alex Student", role: "Student", code: "CS101" };

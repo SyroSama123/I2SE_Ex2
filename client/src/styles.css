@@ -12,3 +12,60 @@
 @media(max-width:1050px){.sidebar{width:205px}.content{padding:25px 22px}.topbar{padding:0 22px}.workspace-grid{grid-template-columns:minmax(0,1.35fr) minmax(250px,.8fr)}}
 @media(max-width:780px){.sidebar{width:65px;padding:18px 10px}.side-brand{margin:0 4px 40px}.side-brand>span,.side-label,.nav-item:not(.active),.nav-item{font-size:0;gap:0;justify-content:center;padding:10px 0}.side-brand .brand-mark{flex-shrink:0}.lecture-mini{font-size:9px;margin:10px 0;padding:15px 0 8px;text-align:center}.mini-live{left:calc(50% - 3px);top:4px}.lecture-mini small,.profile>div:not(.avatar),.profile .icon-btn{display:none}.profile{justify-content:center}.workspace-grid{grid-template-columns:1fr}.right-column{grid-template-columns:1fr 1fr}.poll-panel{grid-row:span 2}.welcome-row h2{font-size:22px}.stats-grid{gap:8px}.stat-card{padding:12px 10px;gap:8px}.stat-icon{width:31px;height:31px}.stat-copy{column-gap:5px}.stat-copy>span{font-size:9px}.stat-copy>b{font-size:14px}.stat-copy small{font-size:8px}}
 @media(max-width:540px){.join-card{padding:29px 23px}.join-card h1{font-size:33px}.content{padding:22px 13px}.topbar{padding:0 14px}.breadcrumb{font-size:10px}.connection{font-size:0}.welcome-row{align-items:flex-start}.welcome-row h2{font-size:20px}.course-muted{display:block;font-size:12px;margin-top:4px}.welcome-row p{max-width:240px;line-height:1.5}.live-pill{font-size:0;padding:9px}.stats-grid{grid-template-columns:1fr 1fr}.stat-card:last-child{grid-column:1/3}.right-column{grid-template-columns:1fr}.poll-panel{grid-row:auto}.chat-panel{min-height:520px}.chat-stream{padding:17px 13px}.panel-head{padding:15px 13px}.composer{padding:12px}.type-chip{font-size:8px;padding:6px}.footer-right{display:none}.form-grid{gap:8px}}
+
+
+/* Mobile-first refinements */
+html { min-width: 320px; -webkit-text-size-adjust: 100%; }
+body { overflow-x: hidden; }
+button, .poll-option, .type-chip { touch-action: manipulation; }
+
+@media (max-width: 780px) {
+  .sidebar { display: none; }
+  .app-shell { display: block; min-height: 100dvh; }
+  .main-area { width: 100%; min-width: 0; }
+  .topbar { position: sticky; top: 0; z-index: 5; height: 58px; }
+  .content { width: 100%; }
+  .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  .right-column { grid-template-columns: minmax(0, 1fr); }
+  .poll-panel { grid-row: auto; }
+  .chat-panel { min-height: min(68dvh, 680px); }
+  .chat-stream { min-height: 180px; max-height: 42dvh; overscroll-behavior: contain; }
+  .composer { padding-bottom: max(12px, env(safe-area-inset-bottom)); background: #fff; }
+  .type-chip { min-height: 36px; padding: 8px 10px; font-size: 10px; }
+  .composer-input input { min-height: 44px; font-size: 16px; }
+  .send-btn { width: 46px; min-height: 44px; flex: 0 0 46px; }
+  .poll-option { min-height: 44px; padding: 12px; font-size: 13px; }
+  .primary, .subtle-button { min-height: 44px; }
+}
+
+@media (max-width: 540px) {
+  .join-page { min-height: 100dvh; padding: 18px 14px; }
+  .join-card { padding: 26px 20px; border-radius: 18px; }
+  .join-card h1 { font-size: clamp(30px, 9vw, 36px); }
+  .join-foot { gap: 12px; flex-wrap: wrap; line-height: 1.5; }
+  .form-grid { grid-template-columns: 1fr; gap: 14px; }
+  .content { padding: 18px 12px calc(20px + env(safe-area-inset-bottom)); }
+  .topbar { padding: 0 13px; }
+  .top-actions { gap: 9px; }
+  .welcome-row { gap: 10px; margin-bottom: 17px; }
+  .welcome-row h2 { overflow-wrap: anywhere; }
+  .stats-grid { gap: 8px; }
+  .stat-card { min-width: 0; padding: 11px 9px; }
+  .stat-copy { min-width: 0; grid-template-columns: 1fr; gap: 2px; }
+  .stat-copy>b { grid-row: 2; }
+  .stat-copy small { grid-column: 1; }
+  .panel { border-radius: 11px; }
+  .panel-head { gap: 8px; }
+  .panel-head h3 { font-size: 13px; }
+  .member-count { white-space: nowrap; font-size: 9px; }
+  .chat-panel { min-height: 62dvh; }
+  .chat-stream { max-height: 38dvh; padding: 15px 12px; }
+  .composer-tools { gap: 5px; overflow-x: auto; padding-bottom: 2px; }
+  .type-chip { flex: 0 0 auto; white-space: nowrap; }
+  .composer-hint { line-height: 1.5; }
+  .modal-backdrop { align-items: end; padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .modal { width: 100%; max-height: 88dvh; overflow-y: auto; padding: 20px; border-radius: 17px 17px 12px 12px; }
+  .modal input, .modal textarea { font-size: 16px; }
+  .modal-actions { position: sticky; bottom: 0; background: #fff; padding-top: 8px; }
+  .toast { bottom: max(16px, env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 28px); text-align: center; }
+}
