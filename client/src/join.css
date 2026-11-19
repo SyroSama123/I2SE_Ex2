@@ -1,0 +1,145 @@
+/* JOIN: ROLE TOGGLE AND STUDENT PICKER */
+
+.join-role {
+  display: grid;
+  gap: 8px;
+}
+
+.join-role-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #48566d;
+}
+
+.role-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: #f1f4f9;
+  border-radius: 10px;
+}
+
+.role-toggle button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #6b7a91;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.role-toggle button.selected {
+  background: #fff;
+  color: #315b9c;
+  box-shadow: 0 1px 4px #17243a1f;
+}
+
+.join-field {
+  display: grid;
+  gap: 8px;
+}
+
+.join-field > label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #48566d;
+}
+
+.student-picker {
+  position: relative;
+}
+
+.join-form .student-picker input {
+  padding-inline-end: 36px;
+}
+
+.join-form .student-picker input:disabled {
+  color: #96a1b1;
+  background: #f8fafc;
+}
+
+.student-picker-caret {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 12px;
+  transform: translateY(-50%);
+  color: #8797b0;
+  pointer-events: none;
+}
+
+.student-picker-list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 9px;
+  box-shadow: 0 12px 30px #17243a26;
+  overscroll-behavior: contain;
+}
+
+.student-picker-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  color: #24334b;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.student-picker-list li.active {
+  background: #edf3fd;
+}
+
+.student-picker-list li.selected {
+  color: #315b9c;
+  font-weight: 700;
+}
+
+.student-picker-list li svg {
+  flex: 0 0 auto;
+}
+
+.student-picker-list .student-picker-empty {
+  color: #96a1b1;
+  cursor: default;
+  justify-content: center;
+}
+
+@media (max-width: 780px) {
+  .role-toggle button {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 780px) {
+  .student-picker-list li {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 540px) {
+  .join-form .student-picker input {
+    font-size: 16px;
+  }
+
+  .student-picker-list {
+    max-height: 45dvh;
+  }
+}

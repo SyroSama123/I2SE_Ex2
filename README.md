@@ -8,6 +8,7 @@ LectureHub is a university lecture companion application that provides real-time
 - **Real-time chat:** Students and lecturers can send messages categorized as Questions, Suggestions, or general Messages.
 - **Live polls:** Lecturers can create and close polls; students can vote and see results update in real time.
 - **Participant count:** Live updates showing the number of connected participants.
+- **Class roster sign-in:** Lecturers enter their name; students pick their name from the course roster (`server/data/students.json`).
 - **Lecture recordings:** Lecturers can upload audio or video recordings of their lectures.
 - **AI summaries:** Uploaded recordings are processed using the Google Gemini API to generate structured summaries, including:
   - Lecture overview
@@ -126,7 +127,7 @@ To test the application:
 
 1. Open the application in two or more browser tabs.
 2. Join the same lecture code in each tab.
-3. Select **Lecturer** in one tab and **Student** in another.
+3. Select **Lecturer** in one tab (and type a name) and **Student** in another (and pick a name from the list).
 4. Test messaging, polls, and voting.
 5. As a lecturer, upload a lecture recording to generate an AI summary.
 

@@ -11,8 +11,28 @@ import { GoogleGenAI } from "@google/genai";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { fileURLToPath } from "node:url";
 
 const app = express();
+
+// Course roster used for student sign-in, sorted by last name, then first name.
+const hebrewCollator = new Intl.Collator("he");
+
+const roster = JSON.parse(
+  fs.readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "data", "students.json"),
+    "utf8"
+  )
+).map((student) => ({
+  ...student,
+  name: `${student.firstName} ${student.lastName}`.trim(),
+})).sort(
+  (a, b) =>
+    hebrewCollator.compare(a.lastName, b.lastName) ||
+    hebrewCollator.compare(a.firstName, b.firstName)
+);
+
+const rosterById = new Map(roster.map((student) => [student.id, student]));
 
 // Development default: allow devices on the same LAN to connect.
 // Set CLIENT_ORIGIN to a comma-separated allowlist before deployment.
@@ -27,6 +47,18 @@ app.use(cors({ origin: corsOrigin }));
 
 app.get("/health", (_req, res) => {
   res.json({ ok: true, service: "lecturehub" });
+});
+
+// Public roster for the student sign-in dropdown (names only).
+app.get("/api/students", (_req, res) => {
+  res.json({
+    students: roster.map(({ id, name, firstName, lastName }) => ({
+      id,
+      name,
+      firstName,
+      lastName,
+    })),
+  });
 });
 
 const httpServer = createServer(app);
@@ -622,16 +654,36 @@ app.post(
 );
 
 io.on("connection", (socket) => {
-  socket.on("lecture:join", ({ code, name, role } = {}, ack = () => {}) => {
+  socket.on("lecture:join", ({ code, name, role, studentId } = {}, ack = () => {}) => {
     code = clean(code, 24).toUpperCase();
-    name = clean(name, 40);
     role = role === "Lecturer" ? "Lecturer" : "Student";
 
-    if (!/^[A-Z0-9-]{3,24}$/.test(code) || !name) {
+    if (!/^[A-Z0-9-]{3,24}$/.test(code)) {
       return ack({
         ok: false,
-        error: "Enter a name and a lecture code (3–24 letters/numbers).",
+        error: "Enter a lecture code (3–24 letters/numbers).",
       });
+    }
+
+    let student = null;
+
+    if (role === "Student") {
+      student = rosterById.get(clean(studentId, 16));
+
+      if (!student) {
+        return ack({
+          ok: false,
+          error: "Select your name from the student list.",
+        });
+      }
+
+      name = student.name;
+    } else {
+      name = clean(name, 40);
+
+      if (!name) {
+        return ack({ ok: false, error: "Enter your name." });
+      }
     }
 
     // Remove the participant from their previous lecture, if applicable.
@@ -648,12 +700,14 @@ io.on("connection", (socket) => {
     socket.data.lectureCode = code;
     socket.data.name = name;
     socket.data.role = role;
+    socket.data.studentId = student?.id ?? null;
     socket.data.votedPollId = null;
 
     participants.set(socket.id, { code, name });
 
     ack({
       ok: true,
+      name,
       state: snapshot(code),
     });
 

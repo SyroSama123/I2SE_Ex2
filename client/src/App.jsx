@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import {
   GraduationCap, Radio, Users, MessageCircle, BarChart3, Send, Plus,
@@ -6,6 +6,7 @@ import {
   Presentation, BookOpen, Sparkles, LogOut, Upload, FileAudio,
   FileVideo, Clock, AlertCircle, ChevronDown, ChevronUp, FileText
 } from "lucide-react";
+import "./join.css";
 
 const SERVER =
   import.meta.env.VITE_SERVER_URL ||
@@ -14,9 +15,10 @@ const SERVER =
 const socket = io(SERVER, { autoConnect: false });
 
 const initialForm = {
-  name: "Alex Student",
-  role: "Student",
   code: "CS101",
+  role: "Student",
+  name: "",
+  studentId: "",
 };
 
 const initialState = {
@@ -66,6 +68,22 @@ export default function App() {
   const [selectedRecording, setSelectedRecording] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [expandedRecordings, setExpandedRecordings] = useState([]);
+
+  // Course roster for the student sign-in dropdown.
+  const [roster, setRoster] = useState([]);
+  const [rosterError, setRosterError] = useState("");
+
+  useEffect(() => {
+    fetch(`${SERVER}/api/students`)
+      .then((response) => {
+        if (!response.ok) throw new Error();
+        return response.json();
+      })
+      .then((data) => setRoster(data.students ?? []))
+      .catch(() =>
+        setRosterError("Could not load the student list. Is the server running?")
+      );
+  }, []);
 
   useEffect(() => {
     const onConnect = () => setConnected(true);
@@ -144,6 +162,8 @@ export default function App() {
           recordings: res.state?.recordings ?? [],
         });
 
+        // Students' display names come from the roster on the server.
+        setForm((f) => ({ ...f, name: res.name ?? f.name }));
         setJoined(true);
         setVoted(false);
       });
@@ -310,53 +330,85 @@ export default function App() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
+
+              if (form.role === "Student" && !form.studentId) {
+                setError("Pick your name from the list.");
+                return;
+              }
+
               join();
             }}
             className="join-form"
           >
             <label>
-              Your display name
+              Lecture code
               <input
-                value={form.name}
+                value={form.code}
                 onChange={(e) =>
-                  setForm({ ...form, name: e.target.value })
+                  setForm({
+                    ...form,
+                    code: e.target.value.toUpperCase(),
+                  })
                 }
                 required
-                maxLength={40}
-                placeholder="e.g. Alex Cohen"
+                maxLength={24}
+                placeholder="CS101"
               />
             </label>
 
-            <div className="form-grid">
+            <div className="join-role">
+              <span className="join-role-label">I am a</span>
+              <div className="role-toggle" role="radiogroup" aria-label="Join as">
+                {["Student", "Lecturer"].map((role) => (
+                  <button
+                    key={role}
+                    type="button"
+                    role="radio"
+                    aria-checked={form.role === role}
+                    className={form.role === role ? "selected" : ""}
+                    onClick={() => {
+                      setError("");
+                      setForm({ ...form, role });
+                    }}
+                  >
+                    {role === "Student" ? (
+                      <GraduationCap size={15} />
+                    ) : (
+                      <Presentation size={15} />
+                    )}
+                    {role}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {form.role === "Lecturer" ? (
               <label>
-                Lecture code
+                Your name
                 <input
-                  value={form.code}
+                  value={form.name}
                   onChange={(e) =>
-                    setForm({
-                      ...form,
-                      code: e.target.value.toUpperCase(),
-                    })
+                    setForm({ ...form, name: e.target.value })
                   }
                   required
-                  maxLength={24}
-                  placeholder="CS101"
+                  maxLength={40}
+                  placeholder="e.g. Dr. Cohen"
                 />
               </label>
-
-              <label>
-                Join as
-                <select
-                  value={form.role}
-                  onChange={(e) =>
-                    setForm({ ...form, role: e.target.value })
-                  }
-                >
-                  <option>Student</option>
-                  <option>Lecturer</option>
-                </select>
-              </label>
-            </div>
+            ) : (
+              <div className="join-field">
+                <label htmlFor="student-picker">Select your name</label>
+                <StudentPicker
+                  roster={roster}
+                  value={form.studentId}
+                  onChange={(studentId) => {
+                    setError("");
+                    setForm((f) => ({ ...f, studentId }));
+                  }}
+                />
+                {rosterError && <span className="error-text">{rosterError}</span>}
+              </div>
+            )}
 
             <button className="primary join-button" type="submit">
               Enter lecture <span>→</span>
@@ -574,7 +626,7 @@ export default function App() {
                   <input
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Write a message to the lecture..."
+                    placeholder="Write a message to the lecturer..."
                     maxLength={1000}
                   />
 
@@ -1055,6 +1107,139 @@ export default function App() {
           <Check size={15} />
           {toast}
         </div>
+      )}
+    </div>
+  );
+}
+
+const studentLabel = (student) => `${student.lastName} ${student.firstName}`;
+
+const normalize = (text) => text.toLowerCase().replace(/\s+/g, " ").trim();
+
+// Type-to-filter picker. Typing only narrows the list; a student must
+// still be chosen from it, so free text never becomes the selected value.
+function StudentPicker({ roster, value, onChange }) {
+  const selected = roster.find((student) => student.id === value) ?? null;
+
+  const [query, setQuery] = useState(selected ? studentLabel(selected) : "");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const listRef = useRef(null);
+
+  const matches = useMemo(() => {
+    const q = normalize(query);
+
+    // Showing the selected name in the box should not filter the list.
+    if (!q || (selected && query === studentLabel(selected))) return roster;
+
+    return roster.filter((student) =>
+      normalize(`${student.lastName} ${student.firstName}`).includes(q) ||
+      normalize(`${student.firstName} ${student.lastName}`).includes(q)
+    );
+  }, [roster, query, selected]);
+
+  // Keep the highlighted option scrolled into view.
+  useEffect(() => {
+    listRef.current
+      ?.querySelector(`[data-index="${active}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [active, open]);
+
+  const choose = (student) => {
+    onChange(student.id);
+    setQuery(studentLabel(student));
+    setOpen(false);
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        return;
+      }
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActive((i) => Math.min(Math.max(i + step, 0), matches.length - 1));
+    } else if (e.key === "Enter" && open) {
+      e.preventDefault();
+      if (matches[active]) choose(matches[active]);
+    } else if (e.key === "Escape") {
+      setOpen(false);
+    }
+  };
+
+  const loading = roster.length === 0;
+
+  return (
+    <div className="student-picker">
+      <input
+        id="student-picker"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="student-picker-list"
+        aria-autocomplete="list"
+        aria-activedescendant={open && matches[active] ? `student-${matches[active].id}` : undefined}
+        autoComplete="off"
+        dir="auto"
+        disabled={loading}
+        placeholder={loading ? "Loading class list..." : "Type to search the class list"}
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setActive(0);
+          setOpen(true);
+          // Editing the text clears the choice until a name is picked again.
+          if (value) onChange("");
+        }}
+        onFocus={(e) => {
+          e.target.select();
+          setActive(Math.max(0, roster.findIndex((s) => s.id === value)));
+          setOpen(true);
+        }}
+        onClick={() => setOpen(true)}
+        onBlur={() => {
+          setOpen(false);
+          // Leaving the box restores the chosen name, or clears stray text.
+          setQuery(selected ? studentLabel(selected) : "");
+        }}
+        onKeyDown={onKeyDown}
+      />
+
+      <ChevronDown size={16} className="student-picker-caret" aria-hidden="true" />
+
+      {open && (
+        <ul
+          id="student-picker-list"
+          role="listbox"
+          className="student-picker-list"
+          ref={listRef}
+          // Keep focus in the input so the click registers before blur.
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {matches.length === 0 ? (
+            <li className="student-picker-empty">No matching names</li>
+          ) : (
+            matches.map((student, index) => (
+              <li
+                key={student.id}
+                id={`student-${student.id}`}
+                data-index={index}
+                role="option"
+                aria-selected={student.id === value}
+                className={[
+                  index === active ? "active" : "",
+                  student.id === value ? "selected" : "",
+                ].join(" ")}
+                dir="auto"
+                onMouseEnter={() => setActive(index)}
+                onClick={() => choose(student)}
+              >
+                {studentLabel(student)}
+                {student.id === value && <Check size={14} />}
+              </li>
+            ))
+          )}
+        </ul>
       )}
     </div>
   );
