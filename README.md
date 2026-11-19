@@ -1,38 +1,526 @@
 # LectureHub
 
-A starter university lecture companion with real-time lecture chat and live polls.
+LectureHub is a university lecture companion application that provides real-time communication between lecturers and students. It includes lecture chat, live polls, participant tracking, lecture recording uploads, and AI-generated lecture summaries.
+
+## Features
+
+- **Lecture rooms:** Separate rooms identified by a lecture code.
+- **Real-time chat:** Students and lecturers can send messages categorized as Questions, Suggestions, or general Messages.
+- **Live polls:** Lecturers can create and close polls; students can vote and see results update in real time.
+- **Participant count:** Live updates showing the number of connected participants.
+- **Lecture recordings:** Lecturers can upload audio or video recordings of their lectures.
+- **AI summaries:** Uploaded recordings are processed using the Google Gemini API to generate structured summaries, including:
+  - Lecture overview
+  - Key points
+  - Important definitions
+  - Timestamped sections
+  - Study points
+- **Responsive interface:** Supports desktop and mobile browsers.
 
 ## Requirements
-- Node.js 20.19+ or 22.12+
-- npm
 
-## Run locally
+- **Node.js:** 20.19+ or 22.12+
+- **npm:** Included with Node.js
+- **Google Gemini API key:** Required for AI lecture summaries
+
+Download Node.js from [https://nodejs.org/](https://nodejs.org/).
+
+To verify your installation:
+
+```bash
+node --version
+npm --version
+```
+
+## Installation
+
+The following instructions assume you have downloaded or cloned the project and are running commands from its root directory.
+
+### 1. Clone the repository
+
+If you are using Git:
+
+```bash
+git clone <repository-url>
+cd I2SE_Ex2
+```
+
+If you already have the project on your computer, simply open its root directory in your terminal.
+
+### 2. Install dependencies
+
+Run the following commands from the project root:
+
 ```bash
 npm install
 npm install --prefix server
 npm install --prefix client
+```
+
+These commands install dependencies for:
+
+- The root project, including `concurrently`.
+- The Express and Socket.IO backend, including the Gemini SDK.
+- The React and Vite frontend.
+
+You only need to perform this installation once, or again when dependencies change.
+
+### 3. Configure the Gemini API key
+
+Lecture recording analysis requires a Google Gemini API key.
+
+1. Visit [Google AI Studio](https://aistudio.google.com/apikey).
+2. Sign in with your Google account.
+3. Create an API key.
+4. Create a file named `.env` inside the `server` directory.
+
+The resulting project structure should look like this:
+
+```text
+I2SE_Ex2/
+├── client/
+├── server/
+│   ├── .env
+│   ├── index.js
+│   └── package.json
+├── package.json
+└── README.md
+```
+
+Add the following configuration to `server/.env`:
+
+```env
+GEMINI_API_KEY=your_api_key_here
+
+# Optional: Override the default Gemini model.
+GEMINI_MODEL=gemini-4-hydrogen
+
+# Optional: Backend port (defaults to 4000).
+PORT=4000
+```
+
+Replace `your_api_key_here` with your actual API key.
+
+The `GEMINI_MODEL` value is optional. If you specify a model, make sure its ID is supported by the Gemini API and available to your account. Otherwise, the backend uses its configured default and fallback models.
+
+**Important:** Never commit your API key to GitHub or share your `.env` file. The repository's `.gitignore` excludes environment files.
+
+## Running the application
+
+From the project root, run:
+
+```bash
 npm run dev
 ```
-Open http://localhost:5173 in two or more browser tabs. Join the same lecture code in each tab to test real-time messaging and polls. Select Lecturer in one tab and Student in another.
 
-## Features
-- Separate lecture rooms by lecture code
-- Real-time chat with Question, Suggestion and Message types
-- Lecturer-only poll creation and closing
-- Student voting, live result updates and one vote per socket session
-- Live participant count
-- Responsive UI
+This starts both services:
+
+| Service | Default address |
+|---|---|
+| React frontend (Vite) | http://localhost:5173 |
+| Express backend | http://localhost:4000 |
+
+Open [http://localhost:5173](http://localhost:5173) in your browser.
+
+To test the application:
+
+1. Open the application in two or more browser tabs.
+2. Join the same lecture code in each tab.
+3. Select **Lecturer** in one tab and **Student** in another.
+4. Test messaging, polls, and voting.
+5. As a lecturer, upload a lecture recording to generate an AI summary.
+
+You can check whether the backend is running by opening:
+
+[http://localhost:4000/health](http://localhost:4000/health)
+
+A successful response should look like:
+
+```json
+{
+  "ok": true,
+  "service": "lecturehub"
+}
+```
+
+### Running services separately
+
+If you want to run the frontend and backend in separate terminals:
+
+**Terminal 1 — Backend:**
+
+```bash
+npm run dev --prefix server
+```
+
+**Terminal 2 — Frontend:**
+
+```bash
+npm run dev --prefix client
+```
+
+## Installation on Windows
+
+These instructions are for Windows 10 and Windows 11 using PowerShell.
+
+### 1. Install Node.js
+
+1. Download the Windows installer from [https://nodejs.org/](https://nodejs.org/).
+2. Run the installer.
+3. Keep the option to add Node.js to PATH enabled.
+4. Open a new PowerShell window.
+
+Verify the installation:
+
+```powershell
+node --version
+npm --version
+```
+
+### 2. Open the project directory
+
+Navigate to the project directory:
+
+```powershell
+cd "C:\path\to\I2SE_Ex2"
+```
+
+Replace the path with the actual location of your project.
+
+### 3. Install dependencies
+
+```powershell
+npm install
+npm install --prefix server
+npm install --prefix client
+```
+
+### 4. Configure the API key
+
+Create the environment file:
+
+```powershell
+notepad server\.env
+```
+
+Add:
+
+```env
+GEMINI_API_KEY=your_api_key_here
+GEMINI_MODEL=gemini-4-hydrogen
+PORT=4000
+```
+
+Save and close the file.
+
+### 5. Start LectureHub
+
+From the project root:
+
+```powershell
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173).
+
+## Installation on Linux
+
+These instructions cover Fedora and Ubuntu/Debian-based distributions.
+
+### Fedora
+
+#### 1. Install Node.js and npm
+
+One option is to use Fedora's package manager:
+
+```bash
+sudo dnf install nodejs npm
+```
+
+Check the installed versions:
+
+```bash
+node --version
+npm --version
+```
+
+Make sure your Node.js version satisfies the requirements listed above. If the distribution package is too old, install a newer supported version from [https://nodejs.org/](https://nodejs.org/).
+
+#### 2. Navigate to the project
+
+```bash
+cd /path/to/I2SE_Ex2
+```
+
+#### 3. Install dependencies
+
+```bash
+npm install
+npm install --prefix server
+npm install --prefix client
+```
+
+#### 4. Configure the API key
+
+Create the environment file:
+
+```bash
+nano server/.env
+```
+
+Add:
+
+```env
+GEMINI_API_KEY=your_api_key_here
+GEMINI_MODEL=gemini-4-hydrogen
+PORT=4000
+```
+
+Save with `Ctrl+O`, press Enter, and exit with `Ctrl+X`.
+
+#### 5. Start LectureHub
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173).
+
+### Ubuntu / Debian
+
+#### 1. Install Node.js and npm
+
+First, update the package list:
+
+```bash
+sudo apt update
+```
+
+Install Node.js and npm:
+
+```bash
+sudo apt install nodejs npm
+```
+
+Verify the versions:
+
+```bash
+node --version
+npm --version
+```
+
+If the installed Node.js version does not meet the project requirements, install a newer supported version from [https://nodejs.org/](https://nodejs.org/).
+
+#### 2. Navigate to the project
+
+```bash
+cd /path/to/I2SE_Ex2
+```
+
+#### 3. Install dependencies
+
+```bash
+npm install
+npm install --prefix server
+npm install --prefix client
+```
+
+#### 4. Configure the API key
+
+```bash
+nano server/.env
+```
+
+Add:
+
+```env
+GEMINI_API_KEY=your_api_key_here
+GEMINI_MODEL=gemini-4-hydrogen
+PORT=4000
+```
+
+Save and exit.
+
+#### 5. Start LectureHub
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173).
+
+## Accessing LectureHub from other devices
+
+LectureHub can be accessed from other devices connected to the same local network, such as a phone or another computer.
+
+The Vite development server is configured to listen on `0.0.0.0`, allowing connections from other devices.
+
+### 1. Find your computer's local IP address
+
+**Windows:**
+
+```powershell
+ipconfig
+```
+
+Look for the IPv4 address of your active network connection.
+
+**Linux:**
+
+```bash
+hostname -I
+```
+
+For example, your local IP might be `192.168.1.100`.
+
+### 2. Open the application on another device
+
+If your computer's IP address is `192.168.1.100`, open:
+
+```text
+http://192.168.1.100:5173
+```
+
+The frontend automatically connects to the backend using the same hostname on port `4000`.
+
+### 3. Allow connections through the firewall
+
+If other devices cannot connect, make sure ports `5173` and `4000` are allowed through your computer's firewall.
+
+**Fedora (firewalld):**
+
+```bash
+sudo firewall-cmd --add-port=5173/tcp --permanent
+sudo firewall-cmd --add-port=4000/tcp --permanent
+sudo firewall-cmd --reload
+```
+
+**Ubuntu (UFW):**
+
+```bash
+sudo ufw allow 5173/tcp
+sudo ufw allow 4000/tcp
+```
+
+**Windows (PowerShell as Administrator):**
+
+```powershell
+New-NetFirewallRule -DisplayName "LectureHub Frontend" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow
+New-NetFirewallRule -DisplayName "LectureHub Backend" -Direction Inbound -Protocol TCP -LocalPort 4000 -Action Allow
+```
+
+Only expose these ports on trusted networks. These firewall rules are intended for local development, not public deployment.
+
+## Building the frontend
+
+To create a production build of the frontend:
+
+```bash
+npm run build
+```
+
+The generated files will be located in:
+
+```text
+client/dist/
+```
+
+The backend can be started separately using:
+
+```bash
+npm start
+```
+
+The production build must be served by a web server or hosting service configured to serve the frontend and route API and Socket.IO traffic to the backend.
+
+## Troubleshooting
+
+### `npm: command not found` or `npm is not recognized`
+
+Node.js and npm are either not installed or not available in your system PATH.
+
+Install Node.js, reopen your terminal, and verify:
+
+```bash
+node --version
+npm --version
+```
+
+### `npm install` fails
+
+Make sure you are running the commands from the project root and that Node.js meets the required version.
+
+If dependencies are missing, run:
+
+```bash
+npm install
+npm install --prefix server
+npm install --prefix client
+```
+
+### The frontend cannot connect to the backend
+
+Check that:
+
+- Both frontend and backend processes are running.
+- The backend is listening on port `4000`.
+- The frontend is accessible on port `5173`.
+- Your firewall allows the required connections.
+- Both devices are connected to the same network when testing over LAN.
+
+### AI summary generation fails
+
+Check the following:
+
+- `server/.env` exists.
+- `GEMINI_API_KEY` contains a valid API key.
+- The API key has access to the selected Gemini model.
+- The configured model ID is valid.
+- Your network connection is working.
+
+If the Gemini API returns HTTP `429` or `503`, the request may be affected by rate limits, service availability, or temporary capacity issues. Try again later and check the Google AI Studio/API status.
+
+### Port already in use
+
+If port `4000` or `5173` is already being used by another process, stop that process or configure an available port. If you change the backend port, ensure the frontend is configured to connect to the new backend address.
 
 ## Current prototype limitations
-- No login or university identity integration yet. Role selection is only a development convenience and is NOT secure authorization.
-- Chat, polls and votes are held in server memory and reset when the server restarts.
-- One vote per connected socket; production should enforce one vote per authenticated student and poll in the database.
-- No attendance functionality is included.
+
+- **No authentication:** There is no university login or identity integration. Users select their own roles when joining.
+- **Insecure role verification:** Lecturer authorization currently relies on a client-provided role header. This is suitable only for a prototype and must be replaced with server-verified authentication before production.
+- **In-memory data:** Lectures, participants, chat messages, polls, votes, and recording metadata are stored in server memory and are lost when the server restarts.
+- **Temporary recording storage:** Uploaded recordings are temporarily stored on the server for processing. Successfully processed recordings are removed after processing; failed uploads may remain available for retry.
+- **Vote restrictions:** The current implementation limits voting to one vote per socket session. Production should enforce voting restrictions using authenticated student identities and persistent storage.
+- **No attendance functionality:** Attendance tracking is not currently included.
+- **AI processing:** Lecture recordings are sent to Google's Gemini API for analysis. Consider privacy, consent, and institutional data-handling requirements before uploading recordings containing students' voices or personal information.
 
 ## Next production steps
-1. Add university authentication and server-verified roles.
-2. Persist courses, lectures, messages, polls and votes in PostgreSQL.
-3. Add moderation, rate limiting, audit logs and deployment configuration.
-4. Add attendance later as a separate module.
 
-Socket.IO is used for room-based event broadcasting and real-time updates. See https://socket.io/docs/v4/
+1. Integrate university authentication and server-verified user roles.
+2. Persist lectures, messages, polls, votes, and recording metadata in a database such as PostgreSQL.
+3. Implement secure authorization and enforce voting restrictions per authenticated student.
+4. Add moderation, rate limiting, audit logs, and production deployment configuration.
+5. Define appropriate privacy and data-retention policies for lecture recordings and AI processing.
+6. Consider adding attendance as a separate module.
+
+## Technologies
+
+| Component | Technology |
+|---|---|
+| Frontend | React 18 |
+| Build tool | Vite |
+| Backend | Node.js and Express |
+| Real-time communication | Socket.IO |
+| AI processing | Google Gemini API (`@google/genai`) |
+| File uploads | Multer |
+| Icons | Lucide React |
+
+Useful documentation:
+
+- [Node.js](https://nodejs.org/)
+- [npm](https://docs.npmjs.com/)
+- [React](https://react.dev/)
+- [Vite](https://vite.dev/)
+- [Express](https://expressjs.com/)
+- [Socket.IO](https://socket.io/docs/v4/)
+- [Google Gemini API](https://ai.google.dev/gemini-api/docs)
