@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const app = express();
 
-// Course roster used for student sign-in, sorted by last name, then first name.
+// Course roster used for student sign-in and attendance, sorted by last name, then first name.
 const hebrewCollator = new Intl.Collator("he");
 
 const roster = JSON.parse(
@@ -43,7 +43,13 @@ const allowedOrigins = process.env.CLIENT_ORIGIN
 
 const corsOrigin = allowedOrigins?.length ? allowedOrigins : true;
 
-app.use(cors({ origin: corsOrigin }));
+app.use(
+  cors({
+    origin: corsOrigin,
+    // Lets the client read the CSV export's filename.
+    exposedHeaders: ["Content-Disposition"],
+  })
+);
 
 app.get("/health", (_req, res) => {
   res.json({ ok: true, service: "lecturehub" });
@@ -139,6 +145,45 @@ const upload = multer({
   },
 });
 
+// Attendance photos of the lecture hall.
+const MAX_PHOTO_SIZE = 20 * 1024 * 1024;
+
+const photoDirectory = path.join(os.tmpdir(), "lecturehub-attendance");
+
+fs.mkdirSync(photoDirectory, { recursive: true });
+
+const allowedPhotoTypes = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+
+const photoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, callback) => {
+      callback(null, photoDirectory);
+    },
+    filename: (_req, file, callback) => {
+      const extension = path.extname(file.originalname).slice(0, 12);
+      callback(null, `${randomUUID()}${extension}`);
+    },
+  }),
+  limits: {
+    fileSize: MAX_PHOTO_SIZE,
+    files: 1,
+  },
+  fileFilter: (_req, file, callback) => {
+    if (!allowedPhotoTypes.has(file.mimetype)) {
+      return callback(
+        new Error("Unsupported image format. Use JPEG, PNG, WebP or GIF.")
+      );
+    }
+
+    callback(null, true);
+  },
+});
+
 function clean(value, max = 500) {
   return typeof value === "string"
     ? value.trim().slice(0, max)
@@ -152,6 +197,12 @@ function getLecture(code) {
       poll: null,
       votes: new Map(),
       recordings: [],
+      attendance: {
+        // { id, filename, mimeType, filePath, uploadedAt }
+        photo: null,
+        // studentId -> { studentId, method, x, y, markedAt, markedBy }
+        records: new Map(),
+      },
     });
   }
 
@@ -162,7 +213,36 @@ function roomCount(code) {
   return io.sockets.adapter.rooms.get(code)?.size ?? 0;
 }
 
-function snapshot(code) {
+// Lecturers see every record with names. A student only sees their own record
+// (and pin) plus the overall count; other students' pins are never sent.
+function attendanceView(code, viewer) {
+  const { photo, records } = getLecture(code).attendance;
+
+  const view = {
+    photo: photo
+      ? {
+          id: photo.id,
+          url: `/api/lectures/${encodeURIComponent(code)}/attendance/photo/${photo.id}`,
+          uploadedAt: photo.uploadedAt,
+        }
+      : null,
+    presentCount: records.size,
+    rosterSize: roster.length,
+  };
+
+  if (viewer?.role === "Lecturer") {
+    view.records = [...records.values()].map((record) => ({
+      ...record,
+      name: rosterById.get(record.studentId)?.name ?? "Unknown",
+    }));
+  } else {
+    view.mine = (viewer?.studentId && records.get(viewer.studentId)) || null;
+  }
+
+  return view;
+}
+
+function snapshot(code, viewer) {
   const lecture = getLecture(code);
 
   return {
@@ -185,26 +265,33 @@ function snapshot(code) {
     recordings: lecture.recordings.map(
       ({ filePath, ...recording }) => recording
     ),
+
+    attendance: attendanceView(code, viewer),
   };
 }
 
 // Broadcast the latest lecture state to every connected participant.
+// The snapshot is role-aware, so each socket gets its own view.
 function broadcastState(code) {
-  io.to(code).emit("lecture:state", snapshot(code));
+  const room = io.sockets.adapter.rooms.get(code);
+
+  if (!room) return;
+
+  for (const id of room) {
+    const peer = io.sockets.sockets.get(id);
+
+    if (peer) {
+      peer.emit("lecture:state", snapshot(code, peer.data));
+    }
+  }
 }
 
-// Only lecturers should upload or retry recordings.
+// Only lecturers should upload recordings or attendance photos.
 // This is prototype-level authorization, not secure authentication.
 function requireLecturer(req, res, next) {
   if (req.headers["x-user-role"] !== "Lecturer") {
     return res.status(403).json({
-      error: "Only lecturers can manage recordings.",
-    });
-  }
-
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(503).json({
-      error: "Gemini API is not configured on the server.",
+      error: "Only lecturers can perform this action.",
     });
   }
 
@@ -219,6 +306,33 @@ function requireLecturer(req, res, next) {
   req.lectureCode = code;
 
   next();
+}
+
+function requireGemini(_req, res, next) {
+  if (!process.env.GEMINI_API_KEY) {
+    return res.status(503).json({
+      error: "Gemini API is not configured on the server.",
+    });
+  }
+
+  next();
+}
+
+function photoUploadMiddleware(req, res, next) {
+  photoUpload.single("photo")(req, res, (error) => {
+    if (!error) {
+      return next();
+    }
+
+    const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+
+    return res.status(status).json({
+      error:
+        error.code === "LIMIT_FILE_SIZE"
+          ? "Photo exceeds the 20 MB upload limit."
+          : error.message || "Photo upload failed.",
+    });
+  });
 }
 
 function uploadMiddleware(req, res, next) {
@@ -545,6 +659,7 @@ async function processRecording(code, recording) {
 app.post(
   "/api/lectures/:code/recordings",
   requireLecturer,
+  requireGemini,
   uploadMiddleware,
   (req, res) => {
     if (!req.file) {
@@ -603,6 +718,7 @@ app.post(
 app.post(
   "/api/lectures/:code/recordings/:recordingId/retry",
   requireLecturer,
+  requireGemini,
   (req, res) => {
     const code = req.lectureCode;
     const lecture = getLecture(code);
@@ -652,6 +768,144 @@ app.post(
     processRecording(code, recording);
   }
 );
+
+// Upload (or replace) the lecture hall photo used for attendance.
+// Field name expected by the frontend: "photo".
+app.post(
+  "/api/lectures/:code/attendance/photo",
+  requireLecturer,
+  photoUploadMiddleware,
+  (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({
+        error: "Please select a photo to upload.",
+      });
+    }
+
+    const code = req.lectureCode;
+    const { attendance } = getLecture(code);
+
+    clearPhoto(attendance);
+
+    attendance.photo = {
+      id: randomUUID(),
+      filename: clean(path.basename(req.file.originalname), 200),
+      mimeType: req.file.mimetype,
+      filePath: req.file.path,
+      uploadedAt: new Date().toISOString(),
+    };
+
+    broadcastState(code);
+
+    res.status(201).json({ ok: true });
+  }
+);
+
+// Delete the current hall photo.
+app.delete(
+  "/api/lectures/:code/attendance/photo",
+  requireLecturer,
+  (req, res) => {
+    const code = req.lectureCode;
+    const { attendance } = getLecture(code);
+
+    if (!attendance.photo) {
+      return res.status(404).json({ error: "There is no photo to delete." });
+    }
+
+    clearPhoto(attendance);
+
+    broadcastState(code);
+
+    res.json({ ok: true });
+  }
+);
+
+// Quote a CSV field. Values starting with =, +, - or @ are prefixed with '
+// so spreadsheet apps don't evaluate them as formulas.
+function csvField(value) {
+  let text = String(value ?? "");
+
+  if (/^[=+\-@]/.test(text)) {
+    text = `'${text}`;
+  }
+
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+// Download the attendance list (every roster student, present or absent).
+// Includes email addresses, so it is lecturer-only.
+app.get(
+  "/api/lectures/:code/attendance/export",
+  requireLecturer,
+  (req, res) => {
+    const code = req.lectureCode;
+    const records = lectures.get(code)?.attendance.records ?? new Map();
+
+    const rows = [
+      ["Last name", "First name", "Email", "Status"],
+      ...roster.map((student) => [
+        student.lastName,
+        student.firstName,
+        student.email ?? "",
+        records.has(student.id) ? "Present" : "Absent",
+      ]),
+    ];
+
+    const date = new Date().toISOString().slice(0, 10);
+
+    // The BOM makes Excel open the file as UTF-8, so Hebrew names display correctly.
+    const csv =
+      "﻿" + rows.map((row) => row.map(csvField).join(",")).join("\r\n") + "\r\n";
+
+    res.set("Content-Type", "text/csv; charset=utf-8");
+    res.set(
+      "Content-Disposition",
+      `attachment; filename="attendance-${code}-${date}.csv"`
+    );
+    res.set("Cache-Control", "no-store");
+    res.send(csv);
+  }
+);
+
+// Remove the current photo file and the pins placed on it. The pins'
+// coordinates only make sense on that photo; manual marks are kept.
+function clearPhoto(attendance) {
+  if (attendance.photo?.filePath) {
+    fs.promises.unlink(attendance.photo.filePath).catch(() => {});
+  }
+
+  attendance.photo = null;
+
+  for (const [studentId, record] of attendance.records) {
+    if (record.method === "photo") {
+      attendance.records.delete(studentId);
+    }
+  }
+}
+
+// Serve the current attendance photo. The photo id is an unguessable UUID.
+app.get("/api/lectures/:code/attendance/photo/:photoId", (req, res) => {
+  const code = clean(req.params.code, 24).toUpperCase();
+  const photo = lectures.get(code)?.attendance.photo;
+
+  if (!photo || photo.id !== req.params.photoId) {
+    return res.status(404).json({ error: "Photo not found." });
+  }
+
+  res.type(photo.mimeType);
+  res.set("Cache-Control", "private, max-age=86400");
+  res.sendFile(photo.filePath);
+});
+
+function inUnitRange(value) {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= 1
+  );
+}
 
 io.on("connection", (socket) => {
   socket.on("lecture:join", ({ code, name, role, studentId } = {}, ack = () => {}) => {
@@ -708,10 +962,135 @@ io.on("connection", (socket) => {
     ack({
       ok: true,
       name,
-      state: snapshot(code),
+      state: snapshot(code, socket.data),
     });
 
     broadcastState(code);
+  });
+
+  // A student tags themselves on the hall photo (once).
+  socket.on("attendance:tag", ({ photoId, x, y } = {}, ack = () => {}) => {
+    const code = socket.data.lectureCode;
+    const studentId = socket.data.studentId;
+
+    if (!code || socket.data.role !== "Student" || !studentId) {
+      return ack({ ok: false, error: "Only students can tag themselves." });
+    }
+
+    const { attendance } = getLecture(code);
+
+    if (!attendance.photo || attendance.photo.id !== photoId) {
+      return ack({
+        ok: false,
+        error: "The lecture photo has changed. Please try again.",
+      });
+    }
+
+    if (!inUnitRange(x) || !inUnitRange(y)) {
+      return ack({ ok: false, error: "Invalid position on the photo." });
+    }
+
+    // One pin per student. To re-tag, the existing pin must be removed first.
+    if (attendance.records.has(studentId)) {
+      return ack({
+        ok: false,
+        error: "You're already marked present for this lecture.",
+      });
+    }
+
+    attendance.records.set(studentId, {
+      studentId,
+      method: "photo",
+      x,
+      y,
+      markedAt: new Date().toISOString(),
+      markedBy: "Student",
+    });
+
+    broadcastState(code);
+
+    ack({ ok: true });
+  });
+
+  // A student removes their own tag.
+  socket.on("attendance:untag", (_payload, ack = () => {}) => {
+    const code = socket.data.lectureCode;
+    const studentId = socket.data.studentId;
+
+    if (!code || !studentId) {
+      return ack({ ok: false, error: "Join a lecture first." });
+    }
+
+    const { records } = getLecture(code).attendance;
+
+    if (records.get(studentId)?.method !== "photo") {
+      return ack({ ok: false, error: "You have no tag on the photo." });
+    }
+
+    records.delete(studentId);
+
+    broadcastState(code);
+
+    ack({ ok: true });
+  });
+
+  // Lecturer marks a student present without a pin.
+  socket.on("attendance:mark", ({ studentId } = {}, ack = () => {}) => {
+    const code = socket.data.lectureCode;
+
+    if (!code || socket.data.role !== "Lecturer") {
+      return ack({ ok: false, error: "Only lecturers can edit attendance." });
+    }
+
+    studentId = clean(studentId, 16);
+
+    if (!rosterById.has(studentId)) {
+      return ack({ ok: false, error: "Unknown student." });
+    }
+
+    const { records } = getLecture(code).attendance;
+
+    if (records.has(studentId)) {
+      return ack({
+        ok: false,
+        error: "This student is already marked present.",
+      });
+    }
+
+    records.set(studentId, {
+      studentId,
+      method: "manual",
+      x: null,
+      y: null,
+      markedAt: new Date().toISOString(),
+      markedBy: "Lecturer",
+    });
+
+    broadcastState(code);
+
+    ack({ ok: true });
+  });
+
+  // Lecturer removes a student's attendance (their pin or a manual mark).
+  socket.on("attendance:remove", ({ studentId } = {}, ack = () => {}) => {
+    const code = socket.data.lectureCode;
+
+    if (!code || socket.data.role !== "Lecturer") {
+      return ack({ ok: false, error: "Only lecturers can edit attendance." });
+    }
+
+    const { records } = getLecture(code).attendance;
+
+    if (!records.delete(clean(studentId, 16))) {
+      return ack({
+        ok: false,
+        error: "This student is not marked present.",
+      });
+    }
+
+    broadcastState(code);
+
+    ack({ ok: true });
   });
 
   socket.on("chat:send", ({ kind, body } = {}, ack = () => {}) => {

@@ -7,6 +7,7 @@ import {
   FileVideo, Clock, AlertCircle, ChevronDown, ChevronUp, FileText
 } from "lucide-react";
 import "./join.css";
+import AttendancePanel from "./Attendance.jsx";
 
 const SERVER =
   import.meta.env.VITE_SERVER_URL ||
@@ -26,6 +27,7 @@ const initialState = {
   poll: null,
   participants: 0,
   recordings: [],
+  attendance: null,
 };
 
 const timeLabel = (iso) =>
@@ -421,7 +423,7 @@ export default function App() {
             <span>
               <span className="dot" /> Live lecture rooms
             </span>
-            <span>Attendance not enabled</span>
+            <span>Photo attendance</span>
           </div>
         </div>
 
@@ -1026,10 +1028,22 @@ export default function App() {
             </aside>
           </div>
 
+          {state.attendance && (
+            <AttendancePanel
+              socket={socket}
+              server={SERVER}
+              code={form.code}
+              role={myRole}
+              attendance={state.attendance}
+              roster={roster}
+              onToast={setToast}
+            />
+          )}
+
           <footer className="footer">
             LectureHub <span>·</span> Built for better learning
             <span className="footer-right">
-              Attendance feature is not enabled
+              {state.attendance?.presentCount ?? 0} students marked present
             </span>
           </footer>
         </div>

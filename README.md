@@ -9,6 +9,7 @@ LectureHub is a university lecture companion application that provides real-time
 - **Live polls:** Lecturers can create and close polls; students can vote and see results update in real time.
 - **Participant count:** Live updates showing the number of connected participants.
 - **Class roster sign-in:** Lecturers enter their name; students pick their name from the course roster (`server/data/students.json`).
+- **Photo attendance:** Lecturers upload a photo of the lecture hall. Students tap their face on the photo and confirm to mark themselves present, in real time; each student sees only their own pin. Lecturers see every pin with the student's name, can remove pins, and can mark students present manually from the class list.
 - **Lecture recordings:** Lecturers can upload audio or video recordings of their lectures.
 - **AI summaries:** Uploaded recordings are processed using the Google Gemini API to generate structured summaries, including:
   - Lecture overview
@@ -129,7 +130,8 @@ To test the application:
 2. Join the same lecture code in each tab.
 3. Select **Lecturer** in one tab (and type a name) and **Student** in another (and pick a name from the list).
 4. Test messaging, polls, and voting.
-5. As a lecturer, upload a lecture recording to generate an AI summary.
+5. As a lecturer, upload a photo of the lecture hall; as a student, tap your face on it and confirm.
+6. As a lecturer, upload a lecture recording to generate an AI summary.
 
 You can check whether the backend is running by opening:
 
@@ -492,7 +494,7 @@ If port `4000` or `5173` is already being used by another process, stop that pro
 - **In-memory data:** Lectures, participants, chat messages, polls, votes, and recording metadata are stored in server memory and are lost when the server restarts.
 - **Temporary recording storage:** Uploaded recordings are temporarily stored on the server for processing. Successfully processed recordings are removed after processing; failed uploads may remain available for retry.
 - **Vote restrictions:** The current implementation limits voting to one vote per socket session. Production should enforce voting restrictions using authenticated student identities and persistent storage.
-- **No attendance functionality:** Attendance tracking is not currently included.
+- **Attendance is self-reported:** Students pick their own name from the roster without logging in, so one person could tag on behalf of another. The lecturer's review of the named pins is the safeguard. Attendance records and hall photos are kept in memory and temporary storage and are lost on restart.
 - **AI processing:** Lecture recordings are sent to Google's Gemini API for analysis. Consider privacy, consent, and institutional data-handling requirements before uploading recordings containing students' voices or personal information.
 
 ## Next production steps
@@ -502,7 +504,7 @@ If port `4000` or `5173` is already being used by another process, stop that pro
 3. Implement secure authorization and enforce voting restrictions per authenticated student.
 4. Add moderation, rate limiting, audit logs, and production deployment configuration.
 5. Define appropriate privacy and data-retention policies for lecture recordings and AI processing.
-6. Consider adding attendance as a separate module.
+6. Persist attendance records and allow exporting them (e.g. CSV) per lecture.
 
 ## Technologies
 
