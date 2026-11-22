@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Camera, Check, Download, Eye, EyeOff, ImagePlus, MapPin, Search, Trash2,
+  Camera, Check, Download, Eye, EyeOff, History, ImagePlus, MapPin, Save, Trash2,
   UserCheck, UserPlus, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import "./attendance.css";
+import {
+  AttendanceControls, DateNavigator, HistoryView, matchesSearch, shortDate,
+} from "./AttendanceHistory.jsx";
 
 const ZOOM_LEVELS = [1, 1.5, 2, 3];
 
@@ -28,7 +31,45 @@ export default function AttendancePanel({
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
 
+  const [selectedDate, setSelectedDate] = useState(null); // null = today
+  const [savedDates, setSavedDates] = useState([]);
+  const [saving, setSaving] = useState(false);
+
   const imageRef = useRef(null);
+
+  const today = attendance.today;
+  const activeDate = attendance.activeDate;
+  const reopenedDate = attendance.reopenedDate ?? null;
+  const viewDate =
+    selectedDate && selectedDate <= today && selectedDate !== activeDate
+      ? selectedDate
+      : activeDate;
+  const isHistory = isLecturer && viewDate !== activeDate;
+  const viewedSummary = savedDates.find((entry) => entry.date === viewDate);
+  const lectureUrl = `${server}/api/lectures/${encodeURIComponent(code)}/attendance`;
+
+  // Refresh the calendar's saved dates whenever a save or edit happens.
+  useEffect(() => {
+    if (!isLecturer) return undefined;
+
+    let cancelled = false;
+
+    fetch(`${lectureUrl}/history`, { headers: { "x-user-role": role } })
+      .then((response) => {
+        if (!response.ok) throw new Error();
+        return response.json();
+      })
+      .then((data) => {
+        if (!cancelled) setSavedDates(data.dates ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) onToast("Could not load saved attendance dates.");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLecturer, lectureUrl, role, attendance.historyVersion, onToast]);
 
   const rosterById = useMemo(
     () => new Map(roster.map((student) => [student.id, student])),
@@ -152,15 +193,111 @@ export default function AttendancePanel({
     }
   };
 
+  // Save today's attendance. The photo is deleted, the attendance is kept.
+  const saveAttendance = async () => {
+    const dayName = reopenedDate ? shortDate(reopenedDate) : "today";
+    const photoNote = photo
+      ? " The hall photo and its pins will be permanently deleted. Everyone marked present stays marked."
+      : "";
+
+    if (
+      (photo || reopenedDate) &&
+      !window.confirm(
+        `Save attendance for ${dayName}${reopenedDate ? " and close this date" : ""}?${photoNote}`
+      )
+    ) {
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const response = await fetch(`${lectureUrl}/save`, {
+        method: "POST",
+        headers: { "x-user-role": role },
+      });
+
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(result.error || "Attendance could not be saved.");
+      }
+
+      if (reopenedDate) {
+        setSelectedDate(reopenedDate); // Show the record that was just closed.
+        onToast(`Attendance saved. ${shortDate(reopenedDate)} is closed.`);
+      } else {
+        onToast(photo ? "Attendance saved. Hall photo deleted." : "Attendance saved.");
+      }
+    } catch (err) {
+      onToast(err.message || "Attendance could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const postSession = async (action, body) => {
+    setSaving(true);
+
+    try {
+      const response = await fetch(`${lectureUrl}/${action}`, {
+        method: "POST",
+        headers: {
+          "x-user-role": role,
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(result.error || "Something went wrong.");
+      }
+
+      return true;
+    } catch (err) {
+      onToast(err.message || "Something went wrong.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reopenDate = async (date) => {
+    if (await postSession("reopen", { date })) {
+      setSelectedDate(null);
+      onToast(`${shortDate(date)} is open. Upload a photo to take attendance.`);
+    }
+  };
+
+  const closeWithoutSaving = async () => {
+    const date = reopenedDate;
+
+    if (
+      !window.confirm(
+        `Close ${shortDate(date)} without saving? Changes made since reopening and the hall photo will be discarded.`
+      )
+    ) {
+      return;
+    }
+
+    if (await postSession("close")) {
+      setSelectedDate(date);
+      onToast(`${shortDate(date)} closed without saving.`);
+    }
+  };
+
   const [exporting, setExporting] = useState(false);
 
-  // Download the present/absent list as a CSV file.
+  // Download the present/absent list for the date being viewed.
   const downloadAttendance = async () => {
     setExporting(true);
 
     try {
+      const query = isHistory ? `?date=${viewDate}` : "";
       const response = await fetch(
-        `${server}/api/lectures/${encodeURIComponent(code)}/attendance/export`,
+        `${lectureUrl}/export${query}`,
         { headers: { "x-user-role": role } }
       );
 
@@ -248,20 +385,77 @@ export default function AttendancePanel({
         <div>
           <h3>Photo attendance</h3>
           <p>
-            {isLecturer
-              ? "Share a photo of the hall and review who tagged themselves"
-              : "Find yourself in the lecture hall photo"}
+            {isHistory
+              ? "Saved attendance record"
+              : isLecturer
+                ? "Share a photo of the hall and review who tagged themselves"
+                : "Find yourself in the lecture hall photo"}
           </p>
         </div>
 
-        <div className="attendance-count" title="Students marked present">
-          <UserCheck size={14} />
-          {attendance.presentCount} / {attendance.rosterSize}
+        <div className="attendance-head-tools">
+          {isLecturer && (
+            <DateNavigator
+              today={today}
+              value={viewDate}
+              openDate={reopenedDate}
+              savedDates={savedDates}
+              onChange={(date) => setSelectedDate(date === activeDate ? null : date)}
+            />
+          )}
+
+          {isLecturer && (!isHistory || viewedSummary) && (
+            <div className="attendance-count" title="Students marked present">
+              <UserCheck size={14} />
+              {isHistory
+                ? `${viewedSummary.presentCount} / ${viewedSummary.total}`
+                : `${attendance.presentCount} / ${attendance.rosterSize}`}
+            </div>
+          )}
         </div>
       </div>
 
+      {isHistory ? (
+        <HistoryView
+          key="history"
+          baseUrl={lectureUrl}
+          role={role}
+          date={viewDate}
+          version={attendance.historyVersion}
+          exporting={exporting}
+          onDownload={downloadAttendance}
+          backLabel={reopenedDate ? "Back to open date" : "Back to today"}
+          onBackToToday={() => setSelectedDate(null)}
+          onReopen={viewDate < today ? () => reopenDate(viewDate) : null}
+          reopenBlockedBy={reopenedDate}
+          reopening={saving}
+          onToast={onToast}
+        />
+      ) : (
       <div className={`attendance-body ${isLecturer ? "lecturer" : ""}`}>
         <div className="attendance-photo-column">
+          {reopenedDate && (
+            <div className="reopen-banner">
+              <History size={15} />
+              <span>
+                <b>{shortDate(reopenedDate)} is open.</b>{" "}
+                {isLecturer
+                  ? "It closes when you save the record."
+                  : "Attendance you mark now counts for this date."}
+              </span>
+              {isLecturer && (
+                <button
+                  type="button"
+                  className="link-button"
+                  disabled={saving}
+                  onClick={closeWithoutSaving}
+                >
+                  Close without saving
+                </button>
+              )}
+            </div>
+          )}
+
           {isLecturer && (
             <div className="attendance-actions">
               <label className={`attendance-upload ${uploading ? "busy" : ""}`}>
@@ -287,6 +481,26 @@ export default function AttendancePanel({
                     ? "Replace hall photo"
                     : "Upload hall photo"}
               </label>
+
+              <button
+                type="button"
+                className="save-attendance"
+                disabled={saving || (!reopenedDate && !attendance.hasUnsavedChanges)}
+                onClick={saveAttendance}
+              >
+                {!reopenedDate && !attendance.hasUnsavedChanges && attendance.savedAt ? (
+                  <Check size={15} />
+                ) : (
+                  <Save size={15} />
+                )}
+                {saving
+                  ? "Saving..."
+                  : reopenedDate
+                    ? "Save & close date"
+                    : !attendance.hasUnsavedChanges && attendance.savedAt
+                      ? `Saved ${timeLabel(attendance.savedAt)}`
+                      : "Save attendance"}
+              </button>
 
               <button
                 type="button"
@@ -331,7 +545,9 @@ export default function AttendancePanel({
                   <span>
                     {mine.method === "manual"
                       ? "Your lecturer marked you present."
-                      : "You're marked present. Placed the pin in the wrong spot? Remove it and tag yourself again."}
+                      : mine.method === "saved"
+                        ? "You're marked present."
+                        : "You're marked present. Placed the pin in the wrong spot? Remove it and tag yourself again."}
                   </span>
                   {mine.method === "photo" && (
                     <button
@@ -366,7 +582,10 @@ export default function AttendancePanel({
               </p>
               {!isLecturer && mine && (
                 <p className="attendance-empty-note">
-                  <Check size={13} /> Your lecturer marked you present.
+                  <Check size={13} />
+                  {mine.method === "manual"
+                    ? "Your lecturer marked you present."
+                    : "You're marked present."}
                 </p>
               )}
             </div>
@@ -541,6 +760,7 @@ export default function AttendancePanel({
           />
         )}
       </div>
+      )}
     </section>
   );
 }
@@ -570,59 +790,27 @@ function AttendanceList({ roster, records, busy, onHover, onSelect, onMark, onRe
     [records]
   );
 
-  const q = query.toLowerCase().replace(/\s+/g, " ").trim();
-
   const visible = roster.filter((student) => {
     const present = byStudent.has(student.id);
 
     if (filter === "present" && !present) return false;
     if (filter === "absent" && present) return false;
 
-    return (
-      !q ||
-      fullName(student).toLowerCase().includes(q) ||
-      `${student.firstName} ${student.lastName}`.toLowerCase().includes(q)
-    );
+    return matchesSearch(student, query);
   });
 
   const presentCount = roster.filter((s) => byStudent.has(s.id)).length;
 
   return (
     <div className="attendance-list">
-      <div className="attendance-search">
-        <Search size={14} />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search students"
-          aria-label="Search students"
-          dir="auto"
-        />
-        {query && (
-          <button type="button" aria-label="Clear search" onClick={() => setQuery("")}>
-            <X size={13} />
-          </button>
-        )}
-      </div>
-
-      <div className="attendance-filters" role="tablist">
-        {[
-          ["all", `All ${roster.length}`],
-          ["present", `Present ${presentCount}`],
-          ["absent", `Absent ${roster.length - presentCount}`],
-        ].map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={filter === value}
-            className={`type-chip ${filter === value ? "selected" : ""}`}
-            onClick={() => setFilter(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <AttendanceControls
+        query={query}
+        onQuery={setQuery}
+        filter={filter}
+        onFilter={setFilter}
+        total={roster.length}
+        present={presentCount}
+      />
 
       <ul className="attendance-rows">
         {visible.length === 0 && (
@@ -654,6 +842,10 @@ function AttendanceList({ roster, records, busy, onHover, onSelect, onMark, onRe
                     >
                       <MapPin size={11} /> Photo
                     </button>
+                  ) : record.method === "saved" ? (
+                    <span className="method-tag saved">
+                      <Check size={11} /> Saved
+                    </span>
                   ) : (
                     <span className="method-tag manual">
                       <UserCheck size={11} /> Manual

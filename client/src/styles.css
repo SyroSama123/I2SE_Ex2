@@ -1270,6 +1270,7 @@ button {
   background: #fbfcfe;
   display: grid;
   gap: 18px;
+  text-align: start;
 }
 
 .summary-section {
@@ -1292,13 +1293,15 @@ button {
 
 .summary-section ul {
   margin: 0;
-  padding-left: 17px;
+  padding: 0;
   display: grid;
   gap: 7px;
 }
 
+/* Spacing sits on each item so its marker follows that item's direction. */
 .summary-section li {
-  padding-left: 2px;
+  margin-inline-start: 17px;
+  padding-inline-start: 2px;
   color: #68778d;
   font-size: 10px;
   line-height: 1.65;
@@ -1334,9 +1337,9 @@ button {
 .summary-timeline {
   display: grid;
   gap: 0;
-  border-left: 2px solid #dce6f4;
-  margin-left: 5px;
-  padding-left: 14px;
+  border-inline-start: 2px solid #dce6f4;
+  margin-inline-start: 5px;
+  padding-inline-start: 14px;
 }
 
 .summary-timeline-item {
@@ -1356,7 +1359,8 @@ button {
   position: absolute;
   width: 8px;
   height: 8px;
-  left: -19px;
+  box-sizing: content-box;
+  inset-inline-start: -21px;
   top: 3px;
   border-radius: 50%;
   background: #7896c2;
@@ -1367,7 +1371,16 @@ button {
   color: #6482af;
   font-size: 9px;
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
   padding-top: 1px;
+}
+
+.recording-summary .bidi-term {
+  white-space: nowrap;
+}
+
+.recording-summary[dir="rtl"] .timeline-time {
+  text-align: right;
 }
 
 .summary-timeline-item b {

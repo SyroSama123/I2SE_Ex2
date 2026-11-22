@@ -4,10 +4,12 @@ import {
   GraduationCap, Radio, Users, MessageCircle, BarChart3, Send, Plus,
   CircleHelp, Lightbulb, MessageSquare, Wifi, WifiOff, X, Check,
   Presentation, BookOpen, Sparkles, LogOut, Upload, FileAudio,
-  FileVideo, Clock, AlertCircle, ChevronDown, ChevronUp, FileText
+  FileVideo, Clock, AlertCircle, ChevronDown, ChevronUp, FileText, Camera
 } from "lucide-react";
 import "./join.css";
+import "./tabs.css";
 import AttendancePanel from "./Attendance.jsx";
+import LectureSummary from "./LectureSummary.jsx";
 
 const SERVER =
   import.meta.env.VITE_SERVER_URL ||
@@ -65,6 +67,7 @@ export default function App() {
   );
 
   const [voted, setVoted] = useState(false);
+  const [activeTab, setActiveTab] = useState("lecture");
 
   // Recording feature state.
   const [selectedRecording, setSelectedRecording] = useState(null);
@@ -142,6 +145,7 @@ export default function App() {
     setError("");
     setToast("");
     setPollOpen(false);
+    setActiveTab("lecture");
 
     setSelectedRecording(null);
     setUploading(false);
@@ -532,6 +536,26 @@ export default function App() {
             </div>
           </section>
 
+          <LectureTabs
+            active={activeTab}
+            onChange={setActiveTab}
+            count={
+              !state.attendance?.photo
+                ? null
+                : myRole === "Lecturer"
+                  ? state.attendance.presentCount
+                  : state.attendance.openRecords
+            }
+            countLabel={myRole === "Lecturer" ? "present" : "open"}
+          />
+
+          {/* Both tabs stay mounted so drafts, zoom and scroll survive switching. */}
+          <div
+            id="tabpanel-lecture"
+            role="tabpanel"
+            aria-labelledby="tab-lecture"
+            hidden={activeTab !== "lecture"}
+          >
           <section className="stats-grid">
             <Stat
               icon={<Users />}
@@ -873,7 +897,7 @@ export default function App() {
 
                             <div className="recording-file-info">
                               <b title={recording.filename}>
-                                {recording.filename}
+                                <bdi>{recording.filename}</bdi>
                               </b>
                               <small>
                                 {formatFileSize(recording.size)}
@@ -921,73 +945,7 @@ export default function App() {
                               </button>
 
                               {expanded && (
-                                <div className="recording-summary">
-                                  {summary.overview && (
-                                    <div className="summary-section">
-                                      <h4>Overview</h4>
-                                      <p>{summary.overview}</p>
-                                    </div>
-                                  )}
-
-                                  {summary.keyPoints?.length > 0 && (
-                                    <div className="summary-section">
-                                      <h4>Key points</h4>
-                                      <ul>
-                                        {summary.keyPoints.map((point, i) => (
-                                          <li key={i}>{point}</li>
-                                        ))}
-                                      </ul>
-                                    </div>
-                                  )}
-
-                                  {summary.definitions?.length > 0 && (
-                                    <div className="summary-section">
-                                      <h4>Definitions</h4>
-                                      {summary.definitions.map((item, i) => (
-                                        <div
-                                          className="summary-definition"
-                                          key={i}
-                                        >
-                                          <b>{item.term}</b>
-                                          <p>{item.definition}</p>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-
-                                  {summary.sections?.length > 0 && (
-                                    <div className="summary-section">
-                                      <h4>Lecture sections</h4>
-                                      <div className="summary-timeline">
-                                        {summary.sections.map((section, i) => (
-                                          <div
-                                            className="summary-timeline-item"
-                                            key={i}
-                                          >
-                                            <span className="timeline-time">
-                                              {section.timestamp || "—"}
-                                            </span>
-                                            <div>
-                                              <b>{section.title}</b>
-                                              <p>{section.summary}</p>
-                                            </div>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    </div>
-                                  )}
-
-                                  {summary.studyPoints?.length > 0 && (
-                                    <div className="summary-section">
-                                      <h4>Study points</h4>
-                                      <ul>
-                                        {summary.studyPoints.map((point, i) => (
-                                          <li key={i}>{point}</li>
-                                        ))}
-                                      </ul>
-                                    </div>
-                                  )}
-                                </div>
+                                <LectureSummary summary={summary} />
                               )}
                             </>
                           )}
@@ -1027,24 +985,34 @@ export default function App() {
               </div>
             </aside>
           </div>
+          </div>
 
-          {state.attendance && (
-            <AttendancePanel
-              socket={socket}
-              server={SERVER}
-              code={form.code}
-              role={myRole}
-              attendance={state.attendance}
-              roster={roster}
-              onToast={setToast}
-            />
-          )}
+          <div
+            id="tabpanel-attendance"
+            role="tabpanel"
+            aria-labelledby="tab-attendance"
+            hidden={activeTab !== "attendance"}
+          >
+            {state.attendance && (
+              <AttendancePanel
+                socket={socket}
+                server={SERVER}
+                code={form.code}
+                role={myRole}
+                attendance={state.attendance}
+                roster={roster}
+                onToast={setToast}
+              />
+            )}
+          </div>
 
           <footer className="footer">
             LectureHub <span>·</span> Built for better learning
-            <span className="footer-right">
-              {state.attendance?.presentCount ?? 0} students marked present
-            </span>
+            {myRole === "Lecturer" && (
+              <span className="footer-right">
+                {state.attendance?.presentCount ?? 0} students marked present
+              </span>
+            )}
           </footer>
         </div>
       </main>
@@ -1313,5 +1281,49 @@ function ChatMessage({ item }) {
         <p>{item.body}</p>
       </div>
     </article>
+  );
+}
+
+const LECTURE_TABS = [
+  { id: "lecture", label: "Lecture", Icon: BookOpen },
+  { id: "attendance", label: "Attendance", Icon: Camera },
+];
+
+function LectureTabs({ active, onChange, count, countLabel }) {
+  const onKeyDown = (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const step = event.key === "ArrowRight" ? 1 : -1;
+    const index = LECTURE_TABS.findIndex((tab) => tab.id === active);
+    const next =
+      LECTURE_TABS[(index + step + LECTURE_TABS.length) % LECTURE_TABS.length];
+    onChange(next.id);
+    document.getElementById(`tab-${next.id}`)?.focus();
+  };
+
+  return (
+    <div className="lecture-tabs" role="tablist" aria-label="Lecture sections">
+      {LECTURE_TABS.map(({ id, label, Icon }) => (
+        <button
+          key={id}
+          id={`tab-${id}`}
+          type="button"
+          role="tab"
+          aria-selected={active === id}
+          aria-controls={`tabpanel-${id}`}
+          tabIndex={active === id ? 0 : -1}
+          className={active === id ? "active" : ""}
+          onClick={() => onChange(id)}
+          onKeyDown={onKeyDown}
+        >
+          <Icon size={15} /> {label}
+          {id === "attendance" && count !== null && (
+            <span className="tab-count" aria-label={`${count} ${countLabel}`}>
+              {count}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
   );
 }

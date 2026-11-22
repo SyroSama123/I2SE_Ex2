@@ -148,10 +148,6 @@ const upload = multer({
 // Attendance photos of the lecture hall.
 const MAX_PHOTO_SIZE = 20 * 1024 * 1024;
 
-const photoDirectory = path.join(os.tmpdir(), "lecturehub-attendance");
-
-fs.mkdirSync(photoDirectory, { recursive: true });
-
 const allowedPhotoTypes = new Set([
   "image/jpeg",
   "image/png",
@@ -160,15 +156,8 @@ const allowedPhotoTypes = new Set([
 ]);
 
 const photoUpload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, callback) => {
-      callback(null, photoDirectory);
-    },
-    filename: (_req, file, callback) => {
-      const extension = path.extname(file.originalname).slice(0, 12);
-      callback(null, `${randomUUID()}${extension}`);
-    },
-  }),
+  // Privacy: the hall photo stays in memory and is never written to disk.
+  storage: multer.memoryStorage(),
   limits: {
     fileSize: MAX_PHOTO_SIZE,
     files: 1,
@@ -190,23 +179,220 @@ function clean(value, max = 500) {
     : "";
 }
 
+// Saved attendance, by lecture code and date. Each entry keeps a copy of the
+// roster as it was that day, so later roster edits don't change past records.
+// Hall photos and pin positions are never stored here.
+const historyFile = process.env.ATTENDANCE_HISTORY_FILE || path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "data",
+  "attendance-history.json"
+);
+
+function loadHistory() {
+  try {
+    return JSON.parse(fs.readFileSync(historyFile, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return {};
+    // Stop rather than start empty and overwrite saved records later.
+    throw new Error(`Could not read ${historyFile}: ${error.message}`);
+  }
+}
+
+let attendanceHistory = loadHistory();
+
+function writeHistory(next) {
+  const temporaryFile = `${historyFile}.${randomUUID()}.tmp`;
+
+  try {
+    fs.writeFileSync(temporaryFile, JSON.stringify(next, null, 2));
+    fs.renameSync(temporaryFile, historyFile);
+  } catch (error) {
+    fs.rmSync(temporaryFile, { force: true });
+    throw error;
+  }
+
+  attendanceHistory = next;
+}
+
+const attendanceDateFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: process.env.ATTENDANCE_TIMEZONE || "Asia/Jerusalem",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const todayKey = () => attendanceDateFormat.format(new Date());
+
+function isDateKey(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const parsed = new Date(`${value}T00:00:00Z`);
+
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
+}
+
+const presentIds = (entry) =>
+  entry.students.filter((s) => s.status === "Present").map((s) => s.id);
+
+function hasUnsavedChanges(code, attendance) {
+  const saved = attendanceHistory[code]?.[attendance.sessionDate];
+
+  if (!saved) return attendance.records.size > 0;
+
+  // Students since removed from the roster can't be in the live records.
+  const savedIds = presentIds(saved).filter((id) => rosterById.has(id));
+
+  return (
+    savedIds.length !== attendance.records.size ||
+    savedIds.some((id) => !attendance.records.has(id))
+  );
+}
+
+// A reopened date keeps the class list it was saved with. Students who have
+// left the roster keep their status; newcomers are added only if present.
+function reopenedStudents(previous, records) {
+  const known = new Set(previous.students.map((student) => student.id));
+
+  return [
+    ...previous.students.map((student) =>
+      rosterById.has(student.id)
+        ? { ...student, status: records.has(student.id) ? "Present" : "Absent" }
+        : student
+    ),
+    ...roster
+      .filter((student) => !known.has(student.id) && records.has(student.id))
+      .map(({ id, firstName, lastName, email }) => ({
+        id,
+        firstName,
+        lastName,
+        email: email ?? "",
+        status: "Present",
+      })),
+  ];
+}
+
+function saveSession(code, attendance, savedBy) {
+  const previous = attendance.reopened
+    ? attendanceHistory[code]?.[attendance.sessionDate]
+    : null;
+
+  const entry = {
+    savedAt: new Date().toISOString(),
+    savedBy,
+    students: previous
+      ? reopenedStudents(previous, attendance.records)
+      : roster.map(({ id, firstName, lastName, email }) => ({
+          id,
+          firstName,
+          lastName,
+          email: email ?? "",
+          status: attendance.records.has(id) ? "Present" : "Absent",
+        })),
+  };
+
+  writeHistory({
+    ...attendanceHistory,
+    [code]: { ...attendanceHistory[code], [attendance.sessionDate]: entry },
+  });
+
+  attendance.historyVersion += 1;
+}
+
+// Saved students come back as present, without a pin.
+function savedRecords(code, date) {
+  const entry = attendanceHistory[code]?.[date];
+  const records = new Map();
+
+  for (const studentId of entry ? presentIds(entry) : []) {
+    if (!rosterById.has(studentId)) continue;
+
+    records.set(studentId, {
+      studentId,
+      method: "saved",
+      x: null,
+      y: null,
+      markedAt: entry.savedAt,
+      markedBy: entry.savedBy,
+    });
+  }
+
+  return records;
+}
+
+// When the day changes, keep any unsaved marks under their own date and start
+// a fresh session. The previous day's photo is dropped from memory.
+function rollSessionIfNeeded(code, attendance) {
+  const today = todayKey();
+
+  // A reopened date stays open until the lecturer saves or closes it.
+  if (attendance.reopened || attendance.sessionDate === today) return;
+
+  if (hasUnsavedChanges(code, attendance)) {
+    try {
+      saveSession(code, attendance, "Auto-saved");
+    } catch (error) {
+      console.error("Could not auto-save attendance:", error);
+      return; // Keep the session so its marks aren't lost.
+    }
+  }
+
+  attendance.sessionDate = today;
+  attendance.photo = null;
+  attendance.records = savedRecords(code, today);
+}
+
+// Finish a reopened date and return to today's session.
+function closeReopenedDate(code, attendance) {
+  const today = todayKey();
+
+  attendance.reopened = false;
+  attendance.sessionDate = today;
+  attendance.photo = null;
+  attendance.records = savedRecords(code, today);
+  attendance.historyVersion += 1;
+}
+
+// True when a saved student id now belongs to a different person.
+function rosterIdsChanged(entry) {
+  return (entry?.students ?? []).some((student) => {
+    const current = rosterById.get(student.id);
+
+    return (
+      current &&
+      (current.firstName !== student.firstName ||
+        current.lastName !== student.lastName)
+    );
+  });
+}
+
 function getLecture(code) {
   if (!lectures.has(code)) {
+    const sessionDate = todayKey();
+
     lectures.set(code, {
       messages: [],
       poll: null,
       votes: new Map(),
       recordings: [],
       attendance: {
-        // { id, filename, mimeType, filePath, uploadedAt }
+        sessionDate,
+        reopened: false,
+        historyVersion: 0,
+        // { id, filename, mimeType, data, uploadedAt }, held in memory only
         photo: null,
         // studentId -> { studentId, method, x, y, markedAt, markedBy }
-        records: new Map(),
+        records: savedRecords(code, sessionDate),
       },
     });
   }
 
-  return lectures.get(code);
+  const lecture = lectures.get(code);
+
+  rollSessionIfNeeded(code, lecture.attendance);
+
+  return lecture;
 }
 
 function roomCount(code) {
@@ -216,7 +402,8 @@ function roomCount(code) {
 // Lecturers see every record with names. A student only sees their own record
 // (and pin) plus the overall count; other students' pins are never sent.
 function attendanceView(code, viewer) {
-  const { photo, records } = getLecture(code).attendance;
+  const { attendance } = getLecture(code);
+  const { photo, records } = attendance;
 
   const view = {
     photo: photo
@@ -226,15 +413,23 @@ function attendanceView(code, viewer) {
           uploadedAt: photo.uploadedAt,
         }
       : null,
-    presentCount: records.size,
+    // A record is open for students once its hall photo is uploaded.
+    openRecords: photo ? 1 : 0,
     rosterSize: roster.length,
+    reopenedDate: attendance.reopened ? attendance.sessionDate : null,
   };
 
   if (viewer?.role === "Lecturer") {
+    view.presentCount = records.size;
     view.records = [...records.values()].map((record) => ({
       ...record,
       name: rosterById.get(record.studentId)?.name ?? "Unknown",
     }));
+    view.today = todayKey();
+    view.activeDate = attendance.sessionDate;
+    view.savedAt = attendanceHistory[code]?.[attendance.sessionDate]?.savedAt ?? null;
+    view.hasUnsavedChanges = hasUnsavedChanges(code, attendance);
+    view.historyVersion = attendance.historyVersion;
   } else {
     view.mine = (viewer?.studentId && records.get(viewer.studentId)) || null;
   }
@@ -791,7 +986,7 @@ app.post(
       id: randomUUID(),
       filename: clean(path.basename(req.file.originalname), 200),
       mimeType: req.file.mimetype,
-      filePath: req.file.path,
+      data: req.file.buffer,
       uploadedAt: new Date().toISOString(),
     };
 
@@ -840,19 +1035,40 @@ app.get(
   requireLecturer,
   (req, res) => {
     const code = req.lectureCode;
-    const records = lectures.get(code)?.attendance.records ?? new Map();
+    let date = todayKey();
+    let students;
+
+    if (req.query.date !== undefined) {
+      date = req.query.date;
+
+      if (!isDateKey(date)) {
+        return res.status(400).json({ error: "Invalid date." });
+      }
+
+      students = attendanceHistory[code]?.[date]?.students;
+
+      if (!students) {
+        return res.status(404).json({ error: "No saved attendance for this date." });
+      }
+    } else {
+      const { attendance } = getLecture(code);
+
+      date = attendance.sessionDate;
+      students = roster.map((student) => ({
+        ...student,
+        status: attendance.records.has(student.id) ? "Present" : "Absent",
+      }));
+    }
 
     const rows = [
       ["Last name", "First name", "Email", "Status"],
-      ...roster.map((student) => [
+      ...students.map((student) => [
         student.lastName,
         student.firstName,
         student.email ?? "",
-        records.has(student.id) ? "Present" : "Absent",
+        student.status,
       ]),
     ];
-
-    const date = new Date().toISOString().slice(0, 10);
 
     // The BOM makes Excel open the file as UTF-8, so Hebrew names display correctly.
     const csv =
@@ -868,13 +1084,187 @@ app.get(
   }
 );
 
-// Remove the current photo file and the pins placed on it. The pins'
-// coordinates only make sense on that photo; manual marks are kept.
-function clearPhoto(attendance) {
-  if (attendance.photo?.filePath) {
-    fs.promises.unlink(attendance.photo.filePath).catch(() => {});
+// Save today's attendance. The photo is then discarded and pins become
+// plain "present" marks, so attendance is kept without the image.
+app.post("/api/lectures/:code/attendance/save", requireLecturer, (req, res) => {
+  const code = req.lectureCode;
+  const { attendance } = getLecture(code);
+
+  try {
+    saveSession(code, attendance, "Lecturer");
+  } catch (error) {
+    console.error("Could not save attendance:", error);
+    return res.status(500).json({ error: "Attendance could not be saved." });
   }
 
+  if (attendance.reopened) {
+    closeReopenedDate(code, attendance);
+  } else {
+    attendance.photo = null;
+    attendance.records = savedRecords(code, attendance.sessionDate);
+  }
+
+  broadcastState(code);
+
+  res.json({ ok: true });
+});
+
+// Reopen a past date so it can take a new photo and new marks.
+app.post(
+  "/api/lectures/:code/attendance/reopen",
+  requireLecturer,
+  express.json({ limit: "1kb" }),
+  (req, res) => {
+    const code = req.lectureCode;
+    const date = req.body?.date;
+    const { attendance } = getLecture(code);
+
+    if (!isDateKey(date) || date >= todayKey()) {
+      return res.status(400).json({ error: "Only a past date can be reopened." });
+    }
+
+    if (attendance.reopened) {
+      return res.status(409).json({
+        error: "Save or close the date that's already open first.",
+      });
+    }
+
+    // Only one session runs at a time, so today's work must not be lost.
+    if (attendance.photo || hasUnsavedChanges(code, attendance)) {
+      return res.status(409).json({
+        error: "Save today's attendance before reopening another date.",
+      });
+    }
+
+    if (rosterIdsChanged(attendanceHistory[code]?.[date])) {
+      return res.status(409).json({
+        error:
+          "The class list changed since this date was saved. Use Edit attendance instead.",
+      });
+    }
+
+    attendance.reopened = true;
+    attendance.sessionDate = date;
+    attendance.photo = null;
+    attendance.records = savedRecords(code, date);
+    attendance.historyVersion += 1;
+
+    broadcastState(code);
+
+    res.json({ ok: true });
+  }
+);
+
+// Close a reopened date without saving. Its saved record stays as it was.
+app.post("/api/lectures/:code/attendance/close", requireLecturer, (req, res) => {
+  const code = req.lectureCode;
+  const { attendance } = getLecture(code);
+
+  if (!attendance.reopened) {
+    return res.status(409).json({ error: "No date is currently reopened." });
+  }
+
+  closeReopenedDate(code, attendance);
+
+  broadcastState(code);
+
+  res.json({ ok: true });
+});
+
+// Dates with saved attendance, for the calendar.
+app.get("/api/lectures/:code/attendance/history", requireLecturer, (req, res) => {
+  const code = req.lectureCode;
+
+  const dates = Object.entries(attendanceHistory[code] ?? {})
+    .map(([date, entry]) => ({
+      date,
+      savedAt: entry.savedAt,
+      presentCount: presentIds(entry).length,
+      total: entry.students.length,
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  res.set("Cache-Control", "no-store");
+  res.json({ dates });
+});
+
+// One saved date. Includes email addresses, so it is lecturer-only.
+app.get(
+  "/api/lectures/:code/attendance/history/:date",
+  requireLecturer,
+  (req, res) => {
+    if (!isDateKey(req.params.date)) {
+      return res.status(400).json({ error: "Invalid date." });
+    }
+
+    const entry = attendanceHistory[req.lectureCode]?.[req.params.date];
+
+    if (!entry) {
+      return res.status(404).json({ error: "No saved attendance for this date." });
+    }
+
+    res.set("Cache-Control", "no-store");
+    res.json({ date: req.params.date, ...entry });
+  }
+);
+
+// Correct one student's status on a past date, without a photo.
+app.patch(
+  "/api/lectures/:code/attendance/history/:date",
+  requireLecturer,
+  express.json({ limit: "2kb" }),
+  (req, res) => {
+    const code = req.lectureCode;
+    const { date } = req.params;
+    const { studentId, status } = req.body ?? {};
+    const { attendance } = getLecture(code);
+
+    if (!isDateKey(date) || date > todayKey() || date === attendance.sessionDate) {
+      return res.status(400).json({ error: "This date can't be edited here." });
+    }
+
+    if (status !== "Present" && status !== "Absent") {
+      return res.status(400).json({ error: "Invalid status." });
+    }
+
+    const entry = attendanceHistory[code]?.[date];
+
+    if (!entry) {
+      return res.status(404).json({ error: "No saved attendance for this date." });
+    }
+
+    if (!entry.students.some((student) => student.id === studentId)) {
+      return res.status(404).json({ error: "Student not found on this date." });
+    }
+
+    const updated = {
+      ...entry,
+      editedAt: new Date().toISOString(),
+      students: entry.students.map((student) =>
+        student.id === studentId ? { ...student, status } : student
+      ),
+    };
+
+    try {
+      writeHistory({
+        ...attendanceHistory,
+        [code]: { ...attendanceHistory[code], [date]: updated },
+      });
+    } catch (error) {
+      console.error("Could not update attendance:", error);
+      return res.status(500).json({ error: "The change could not be saved." });
+    }
+
+    attendance.historyVersion += 1;
+    broadcastState(code);
+
+    res.json({ date, ...updated });
+  }
+);
+
+// Remove the current photo from memory along with the pins placed on it. The
+// pins' coordinates only make sense on that photo; other marks are kept.
+function clearPhoto(attendance) {
   attendance.photo = null;
 
   for (const [studentId, record] of attendance.records) {
@@ -894,8 +1284,8 @@ app.get("/api/lectures/:code/attendance/photo/:photoId", (req, res) => {
   }
 
   res.type(photo.mimeType);
-  res.set("Cache-Control", "private, max-age=86400");
-  res.sendFile(photo.filePath);
+  res.set("Cache-Control", "no-store");
+  res.send(photo.data);
 });
 
 function inUnitRange(value) {

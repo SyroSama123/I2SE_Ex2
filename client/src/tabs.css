@@ -1,0 +1,62 @@
+/* LECTURE TABS */
+
+.lecture-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 21px;
+  border-bottom: 1px solid #e1e7ef;
+}
+
+.lecture-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 42px;
+  margin-bottom: -1px;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: #66758c;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lecture-tabs button:hover {
+  color: #315b9c;
+}
+
+.lecture-tabs button:focus-visible {
+  outline: 2px solid #6486c1;
+  outline-offset: -2px;
+  border-radius: 6px 6px 0 0;
+}
+
+.lecture-tabs button.active {
+  border-bottom-color: #315b9c;
+  color: #315b9c;
+}
+
+.tab-count {
+  min-width: 20px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #e9f7f1;
+  color: #1f8a63;
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+}
+
+#tabpanel-attendance .attendance-panel {
+  margin-top: 0;
+}
+
+@media (max-width: 540px) {
+  .lecture-tabs button {
+    flex: 1;
+    justify-content: center;
+    padding: 10px 8px;
+  }
+}

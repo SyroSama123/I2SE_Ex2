@@ -7,3 +7,7 @@ build/
 *.log
 .DS_Store
 .idea/
+
+# Saved attendance contains student names and emails
+server/data/attendance-history.json
+server/data/attendance-history.json.*.tmp
