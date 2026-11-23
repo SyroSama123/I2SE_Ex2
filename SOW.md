@@ -2,156 +2,213 @@
 
 ## 1. Project Overview
 
-LectureHub will be developed as a web-based application designed to improve interaction, engagement, and attendance management during academic lectures. The system will provide lecturers and students with a shared digital environment for real-time communication, participation in interactive activities, attendance verification, and access to AI-generated lecture summaries.
+LectureHub is a web-based application designed to improve interaction, engagement, attendance management, and access to learning resources during academic lectures. It provides lecturers and students with a shared environment for real-time communication, interactive polls, photo-based attendance, assignment workflows, and AI-assisted learning.
 
-The application will be accessible through a web browser on both desktop and mobile devices, without requiring users to install dedicated software.
+The application is accessible through modern desktop and mobile web browsers without requiring a dedicated native application. Its current implementation is a university software engineering prototype rather than a production learning management system.
 
 ## 2. Functional Scope
 
-The project will include the development of the following core features:
-
 ### 2.1 User Access and Lecture Sessions
 
-- Provide a login interface in which users will enter their display name, select their role, and provide a lecture code.
-- Support two user roles: Lecturer and Student.
-- Allow users to join an existing lecture session using its unique lecture code.
-- Provide the ability to leave a lecture session and return to the login interface.
+- Support two participant roles: **Lecturer** and **Student**.
+- Allow lecturers to enter a display name and lecture code to join a session.
+- Allow students to select their identity from a course roster and enter a lecture code.
+- Validate lecture codes and student selections before joining.
+- Allow participants to leave a lecture and return to the joining interface.
+- Display connected participant information and update it as connections change.
 
-### 2.2 Real-Time Chat
+**Limitation:** Roles and identities use prototype-level validation; the application does not provide secure account authentication.
 
-- Provide a chat interface for communication between participants in the same lecture.
-- Enable users to send and receive messages in real time.
-- Display message content and the sender's name.
-- Ensure that messages are associated with the relevant lecture session.
+### 2.2 Real-Time Communication
+
+- Provide two separate lecture-specific communication channels:
+  - **Messages:** General conversation between participants.
+  - **Questions & Suggestions:** A combined channel for questions and suggestions.
+- Deliver messages to connected participants in real time through Socket.IO.
+- Display message content, relevant category, sender label, and time information.
+- Allow students to submit questions or suggestions **anonymously** in the Questions & Suggestions channel.
+- Display anonymous posts as **Anonymous Student** to other participants.
+- Prevent anonymous posting in the general Messages channel.
+- Validate messages on the backend, including rejecting empty content.
+
+**Limitation:** Anonymous posting hides the displayed identity from participants; it does not constitute a guarantee of anonymity from the server or its operators.
 
 ### 2.3 Interactive Polls
 
 - Allow lecturers to create polls containing a question and multiple answer options.
-- Display active polls to students participating in the lecture.
-- Allow students to submit votes.
-- Display updated voting results to participants.
-- Allow lecturers to close active polls.
+- Display active polls to students in the same lecture.
+- Allow students to vote and view updated results.
+- Prevent repeated votes by the same participating student in a poll under the prototype's identity model.
+- Allow lecturers to close polls and prevent additional voting.
+- Synchronize poll changes across connected clients.
 
-### 2.4 Participant Management
+### 2.4 Photo-Based Attendance Management
 
-- Display the number of participants currently connected to a lecture.
-- Update the participant count when users join or leave.
-- Provide lecturers with a real-time indication of lecture participation.
+- Allow lecturers to upload, replace, or remove a lecture-hall photograph.
+- Allow students to select their approximate position on the photograph and submit an attendance record.
+- Display a student's attendance status and the relevant attendance overview.
+- Allow lecturers to view attendance markers and associated student names.
+- Allow lecturers to manually mark students present and remove or correct records.
+- Support saving attendance sessions and reopening attendance history by date.
+- Allow lecturers to export attendance information as CSV.
+- Apply server-side validation and role restrictions to attendance operations.
+
+**Limitation:** Selecting a position in a photograph is a self-reported attendance mechanism. It does **not** independently verify identity, location, or physical presence in the classroom.
 
 ### 2.5 Lecture Recording and AI Summarization
 
-- Allow lecturers to upload audio or video recordings of lectures.
-- Support common recording formats.
-- Process uploaded recordings through an AI-powered service.
-- Generate structured summaries containing a general overview, key points, important definitions, lecture sections, and study recommendations.
-- Display the processing status of uploaded recordings.
-- Allow students to access completed summaries through the application.
+- Allow lecturers to upload supported audio or video recordings.
+- Receive and validate uploads through the backend.
+- Process recordings through Google's Gemini API.
+- Generate structured lecture summaries, potentially including an overview, key points, definitions, topic sections, and study points.
+- Display processing status and errors.
+- Allow participants to access completed summaries through the lecture interface.
+- Support retry behavior where the implementation and availability of the original recording permit it.
+- Clean up temporary recording files as appropriate to the processing workflow.
 
-### 2.6 Attendance Verification
+**Limitation:** AI-generated content can be incomplete or inaccurate, and processing depends on an external service.
 
-The system will include an attendance verification mechanism designed to help lecturers verify that students marking themselves present are actually participating from the lecture environment.
+### 2.6 Assignment Management and AI Review
 
-The feature will:
+- Provide lecturer-facing functionality for managing lecture assignments.
+- Allow students to access available assignments and submit work through the application.
+- Provide an AI-assisted review workflow for submitted assignments using Gemini.
+- Present generated feedback to the relevant users.
+- Support access to available submission and review history within the implemented assignment workflow.
+- Validate relevant requests, lecture identifiers, and uploaded content.
 
-- Allow lecturers to initiate an attendance verification session.
-- Allow students to submit an attendance confirmation through the web application.
-- Use browser-accessible information and verification mechanisms to make remote or fraudulent attendance submissions more difficult.
-- Provide lecturers with an overview of students who successfully completed the verification process.
+**Limitation:** AI review is assistance rather than a guaranteed correct grade or a substitute for lecturer evaluation.
 
-The solution will be designed to operate through a standard web browser without requiring dedicated external hardware.
+### 2.7 Language and User Experience
+
+- Support Hebrew and English content, including appropriate right-to-left and left-to-right presentation.
+- Handle mixed-direction text in relevant user interface elements.
+- Provide responsive layouts for desktop and mobile browsers.
+- Display errors and processing feedback for supported workflows.
 
 ## 3. Technical Scope
 
-The project will use the following technologies and architectural components:
+The current implementation uses the following technologies and architectural elements:
 
-- **Frontend:** React will be used to develop the user interface and manage application state.
-- **Frontend tooling:** Vite will be used as the development server and build tool.
-- **Backend:** Node.js and Express.js will provide the server-side application and HTTP API.
-- **Real-time communication:** Socket.IO will handle real-time messaging, poll updates, and participant information.
-- **Artificial intelligence:** Google's Gemini API will be integrated to analyze lecture recordings and generate summaries.
-- **File uploads:** Multer will handle incoming recording uploads on the backend.
-- **Data exchange:** HTTP requests and JSON will be used for communication between the frontend and backend.
-- **Version control:** Git and GitHub will be used to manage source code and project development.
+| Area | Technology | Responsibility |
+|---|---|---|
+| Frontend | React | User interface, application state, lecture workspace |
+| Frontend tooling | Vite | Development server and production build |
+| Backend | Node.js and Express.js | HTTP API, validation, application logic |
+| Real-time communication | Socket.IO | Lecture joining, chat, polls, participant and state updates |
+| AI integration | Google Gemini API via Google GenAI SDK | Lecture summarization and assignment review |
+| File uploads | Multer | Receiving supported uploaded files |
+| Data exchange | HTTP, JSON, Socket.IO events | Client-server communication |
+| Storage | Server memory and implementation-specific local files/data | Lecture state, roster, attendance history, and assignment-related records as supported |
+| Testing | Node.js built-in test runner | Automated unit and integration tests |
+| Version control | Git and GitHub | Source management and collaboration |
+
+The current project does not rely on a production database for all lecture data. Persistence differs by feature; in-memory lecture state should not be assumed to survive a server restart.
 
 ## 4. User Interface and Compatibility
 
-The application will provide a responsive interface intended for use on different screen sizes.
+The web interface includes:
 
-The interface will include:
+- A lecture joining screen for lecturers and roster-based student selection.
+- A lecture workspace with participant information and real-time updates.
+- Separate **Messages** and **Questions & Suggestions** chats, including the student-only anonymous posting option.
+- Poll creation, voting, results, and closing controls appropriate to the participant's role.
+- A photo-based attendance interface and lecturer attendance management tools.
+- Attendance history and CSV export where available to lecturers.
+- Recording upload, processing-status, and summary interfaces.
+- Assignment creation, submission, and AI review interfaces.
+- Support for Hebrew, English, and mixed-direction text.
+- Logout and session exit controls suitable for desktop and mobile layouts.
 
-- A login and lecture-joining screen.
-- A lecture workspace containing the chat and participant information.
-- Poll creation and voting interfaces.
-- An attendance verification interface allowing lecturers to initiate attendance checks and students to confirm their attendance.
-- An attendance overview for lecturers displaying the verification results.
-- A recording upload interface for lecturers.
-- A summary viewing interface for students.
-
-The application will be designed to work with modern web browsers on desktop and mobile devices. 
-Attendance verification will be accessible directly through the web application without requiring dedicated external hardware.
+The application targets modern desktop and mobile browsers. Device-specific behavior and usability still require manual verification on representative browsers and screen sizes.
 
 ## 5. Out of Scope
 
-The following capabilities will not be included in the initial project scope:
+The following capabilities are outside the current prototype scope:
 
-- Full user authentication, registration, and account management.
-- Persistent database storage for users, messages, polls, and lecture sessions.
-- Permanent cloud storage and long-term management of lecture recordings.
-- Automatic lecture recording through the user's microphone or camera.
-- Automatic attendance verification or prevention of fraudulent attendance.
-- Integration with external learning management systems such as Moodle or Canvas.
+- Full account registration, password management, and production-grade authentication or authorization.
+- Guaranteed proof of a student's physical presence or prevention of attendance fraud.
+- A fully persistent production database for all lecture sessions, messages, votes, and users.
+- Permanent cloud archival and lifecycle management of lecture recordings.
+- Automatic recording of lectures using a participant's microphone or camera.
 - Native Android or iOS applications.
-- Advanced administrative dashboards and institution-wide management.
+- Integration with institutional learning management systems such as Moodle or Canvas.
+- Institution-wide administrative dashboards and multi-course administration.
 - Payment processing or subscription management.
+- Guaranteed correctness of AI-generated summaries or assignment reviews.
+- Production-scale deployment, high availability, and comprehensive security hardening.
 
-These features may be considered for future versions but will not be part of the initial implementation.
+These capabilities may be considered in future versions.
 
 ## 6. Deliverables
 
-The project is expected to produce the following deliverables:
-
-1. **Web Application:** A functional and responsive LectureHub application supporting the defined user roles and features, including real-time communication, interactive polls, attendance verification, and AI-generated lecture summaries.
-2. **Backend Server:** A server-side application providing the required APIs, real-time communication capabilities, attendance verification processing, and recording upload handling.
-3. **AI Integration:** Integration with Google's Gemini API for processing lecture recordings and generating structured summaries.
-4. **Attendance Verification System:** A browser-based attendance verification mechanism allowing lecturers to initiate attendance checks and review student verification results, without requiring dedicated external hardware.
-5. **Source Code:** Organized frontend and backend source code maintained in a Git repository.
-6. **Documentation:** Technical documentation describing the system, its architecture, installation requirements, and execution instructions.
-7. **Build and Deployment Instructions:** Instructions for installing dependencies, configuring the application, and running it in a development environment.
+1. **Responsive Web Application:** React frontend with lecture joining, two chat channels, polls, attendance, recordings, assignments, and role-appropriate interfaces.
+2. **Backend Server:** Express and Socket.IO server supporting lecture state, HTTP routes, validation, uploads, and real-time updates.
+3. **Attendance Management:** Photo-based student submissions, lecturer corrections, attendance history, and CSV export.
+4. **AI Integrations:** Gemini-powered lecture summarization and assignment review workflows.
+5. **Source Code:** Organized client, server, and test files maintained in a Git repository.
+6. **Technical Documentation:** Scope of work, use cases, software components, class and sequence diagrams, and usage instructions.
+7. **Testing Documentation and Suite:** Automated tests and a documented testing strategy, including known coverage limitations.
+8. **Build and Execution Instructions:** Dependency installation, environment configuration, development execution, testing, and frontend production build steps.
 
 ## 7. Project Constraints and Assumptions
 
-The project will be developed under the following assumptions and constraints:
-
-- Users will have access to a stable internet connection.
-- The application will require a running backend server to provide its functionality.
-- AI summarization will depend on the availability of the external Gemini API and a valid API key.
-- The processing time for recordings will depend on recording length, file size, and the availability of the AI service.
-- Attendance verification will rely on browser-accessible capabilities and information, without requiring dedicated external hardware.
-- Attendance verification will be designed to make fraudulent attendance submissions more difficult, but will not guarantee proof of a student's physical presence.
-- Lecture session data will initially be maintained in server memory and may not survive a server restart.
-- The initial implementation will prioritize the core functionality described in this document over scalability and production-level security.
+- Users require network connectivity to the backend; external AI processing also requires connectivity to Gemini.
+- A running Node.js backend is required for API and real-time functionality.
+- Gemini integration requires valid configuration and is subject to availability, quotas, and processing delays.
+- Upload size, supported formats, and processing time are constrained by backend configuration and external services.
+- Student identity selection and lecturer roles are not equivalent to verified accounts.
+- Anonymous Q&A masks the public sender label but is not an end-to-end anonymity guarantee.
+- Photo-based attendance records self-reported seating positions, not verified physical presence.
+- Some state is stored in server memory and can be lost on restart; persistence varies by feature.
+- AI summaries and reviews may require human checking.
+- The project prioritizes core software engineering functionality over production scalability and security.
 
 ## 8. Acceptance Criteria
 
-The project will be considered complete when the following conditions are met:
+The following criteria describe observable behaviors used to evaluate the implemented prototype:
 
-- Students and lecturers can enter the application and join a lecture using a lecture code.
-- Participants in the same lecture can exchange messages in real time.
-- Lecturers can create polls, and students can vote in them.
-- Poll results are updated and displayed to participants.
-- The participant count reflects users currently connected to a lecture.
-- Lecturers can initiate attendance verification sessions.
-- Students can submit attendance confirmations through the web application.
-- The attendance verification mechanism validates submissions according to the implemented verification rules.
-- Lecturers can view the results of attendance verification for their lecture sessions.
-- Lecturers can upload supported lecture recordings.
-- Uploaded recordings can be processed by the AI service to generate structured summaries.
-- Students can view summaries generated from uploaded recordings.
-- The application can be accessed through desktop and mobile web browsers.
-- The project can be installed and executed by following the provided documentation.
+### Lecture access and communication
+
+- Lecturers and roster-listed students can join a lecture using a valid lecture code and leave the session.
+- Invalid lecture codes and invalid student identities are rejected.
+- General messages and questions/suggestions appear in their respective channels.
+- Students can submit anonymous questions or suggestions, shown to other participants as **Anonymous Student**.
+- General messages cannot be submitted anonymously.
+- New messages and participant updates reach connected clients without a manual page refresh.
+
+### Polls
+
+- Lecturers can create and close polls.
+- Students can submit valid votes and view results.
+- Duplicate votes and unauthorized poll operations are rejected under the implemented rules.
+
+### Attendance
+
+- Lecturers can upload a lecture-hall photograph.
+- Students can submit photo-based attendance positions.
+- Lecturers can inspect attendance markers, manually correct records, and export CSV reports.
+- Attendance sessions can be saved and reopened where supported by the current attendance history workflow.
+
+### AI and assignments
+
+- Lecturers can upload supported recordings and observe processing status.
+- Successfully processed recordings produce summaries accessible through the application.
+- Assignment workflows allow lecturers to manage assignments and students to submit work.
+- Supported assignment submissions can receive AI-generated review feedback.
+- Failed AI requests are surfaced as errors rather than silently reported as successful.
+
+### Quality and execution
+
+- The application can be installed and started using documented commands.
+- The frontend completes a production build.
+- The automated test suite passes on the tested project version.
+- The interface is usable on representative desktop and mobile browsers.
+
+**Verified baseline (November 23, 2026):** The project was reported to pass **12 automated tests with 0 failures**, and the Vite production build completed successfully. This validates the tested behaviors and build, not every manual, AI-dependent, or browser-specific acceptance criterion.
 
 ## 9. Scope Summary
 
-The initial scope of LectureHub will focus on delivering a functional web-based lecture companion that combines real-time interaction tools, attendance verification, and AI-assisted learning capabilities.
+The current scope of LectureHub is a functional browser-based lecture companion combining real-time lecture participation, separate chat channels with anonymous Q&A, interactive polls, photo-based attendance and history, AI lecture summaries, and assignment management with AI-assisted review.
 
-The implementation will prioritize the lecturer-student experience, ease of access, and integration between the frontend, backend, real-time communication services, attendance verification mechanisms, and AI processing. Additional features and production-level capabilities may be considered in future development stages.
+Its React frontend, Express/Socket.IO backend, and Gemini integration provide the main application workflows. The implementation remains a prototype: secure authentication, comprehensive persistence, fraud-proof attendance, and production-level operational guarantees are not part of the current scope.
