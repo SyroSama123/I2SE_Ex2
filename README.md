@@ -4,6 +4,7 @@ LectureHub is a university lecture companion application that provides real-time
 
 ## Table of Contents
 
+- [Project documentation](#project-documentation)
 - [Features](#features)
   - [Lecture sessions and communication](#lecture-sessions-and-communication)
   - [Attendance management](#attendance-management)
@@ -20,7 +21,24 @@ LectureHub is a university lecture companion application that provides real-time
 - [Technology stack and references](#technology-stack-and-references)
 - [Troubleshooting](#troubleshooting)
 - [Prototype limitations](#prototype-limitations)
-- [Future improvements](#future-improvements)
+
+## Project documentation
+
+The following documents provide additional information about LectureHub's requirements, design, implementation technologies, and testing approach:
+
+| Document | Description |
+|---|---|
+| [Software Requirements Specification (SRS)](SRS.md) | Pre-implementation system requirements, constraints, and acceptance criteria. |
+| [Technical Tools Report](Technical_Tools_Report.md) | Technologies, development tools, integrations, and architecture. |
+| [Scope of Work (SOW)](SOW.md) | Project objectives, functional scope, deliverables, constraints, and acceptance criteria. |
+| [Class and Sequence Diagrams](Class_Sequence_Diagrams.md) | Low-level data model and interaction sequences for major workflows. |
+| [Main Software Components](Main_Software_Components.md) | Frontend, backend, storage, and external AI components and their responsibilities. |
+| [Main Use Cases](Main_Use_Cases.md) | Lecturer, student, and shared client stories. |
+| [Testing Strategy](Testing_Strategy.md) | Testing methodology, automated coverage, limitations, and planned tests. |
+
+These relative links assume the documentation files are located in the same directory as `README.md`.
+
+---
 
 ## Features
 
@@ -614,14 +632,3 @@ If port `4000` or `5173` is already being used by another process, stop that pro
 - **Prototype identity:** Student submissions identify the student using the roster ID sent by the client. This is not secure authentication and must be replaced before production use.
 - **Anonymous Q&A:** Anonymous questions and suggestions display as **Anonymous Student** to participants, but this is presentation-level anonymity, not a guarantee of anonymity from the server or its operators.
 - **Test coverage:** Automated tests cover selected utility, HTTP, and Socket.IO behavior; they do not yet exercise every UI workflow or live Gemini response.
-
----
-
-## Future improvements
-
-1. Integrate university authentication and server-verified user roles.
-2. Persist lectures, messages, polls, votes, and recording metadata in a database such as PostgreSQL.
-3. Implement secure authorization and enforce voting restrictions per authenticated student.
-4. Add moderation, rate limiting, audit logs, and production deployment configuration.
-5. Define appropriate privacy and data-retention policies for lecture recordings and AI processing.
-6. Move saved attendance from the JSON file to a database, behind real lecturer authentication.
