@@ -1,11 +1,28 @@
 # LectureHub
 
+## Table of Contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Running the application](#running-the-application)
+- [Installation on Windows](#installation-on-windows)
+- [Installation on Linux](#installation-on-linux)
+- [Accessing LectureHub from other devices](#accessing-lecturehub-from-other-devices)
+- [Automated testing](#automated-testing)
+- [Building the frontend](#building-the-frontend)
+- [Troubleshooting](#troubleshooting)
+- [Current prototype limitations](#current-prototype-limitations)
+- [Next production steps](#next-production-steps)
+- [Technologies](#technologies)
+
+
 LectureHub is a university lecture companion application that provides real-time communication between lecturers and students. It includes lecture chat, live polls, participant tracking, lecture recording uploads, AI-generated lecture summaries, and AI-powered assignment reviews.
 
 ## Features
 
 - **Lecture rooms:** Separate rooms identified by a lecture code.
-- **Real-time chat:** Students and lecturers can send messages categorized as Questions, Suggestions, or general Messages.
+- **Separate real-time chats:** A **Messages** channel for general discussion and a **Questions & Suggestions** channel for lecture-related questions and suggestions. Students can choose to post anonymously in Questions & Suggestions; general messages cannot be anonymous.
 - **Live polls:** Lecturers can create and close polls; students can vote and see results update in real time.
 - **Participant count:** Live updates showing the number of connected participants.
 - **Class roster sign-in:** Lecturers enter their name; students pick their name from the course roster (`server/data/students.json`).
@@ -19,13 +36,15 @@ LectureHub is a university lecture companion application that provides real-time
   - Study points
 - **AI assignment reviews:** Lecturers can create assignments with an ID, title, description, and official instructions. Students can submit PDF, TXT, or Markdown files and receive a private AI review with an overview, strengths, weaknesses, and actionable tips.
 - **Shared assignment knowledge:** Each assignment has a persistent `<assignment-id>_notes.txt` file. After a successful review, Gemini extracts only general, non-identifying learning tips for future reviews. Individual submissions and reviews are stored separately and are not exposed to other students.
+- **Bidirectional text support:** Handles Hebrew, English, and mixed-direction messages.
+- **Automated tests:** Node.js test runner covers text-direction helpers, HTTP routes, lecture joining, chat separation, anonymous Q&A, and poll behavior.
 - **Responsive interface:** Supports desktop and mobile browsers.
 
 ## Requirements
 
 - **Node.js:** 20.19+ or 22.12+
 - **npm:** Included with Node.js
-- **Google Gemini API key:** Required for AI lecture summaries
+- **Google Gemini API key:** Required for AI lecture summaries and AI assignment reviews
 
 Download Node.js from [https://nodejs.org/](https://nodejs.org/).
 
@@ -97,7 +116,7 @@ Add the following configuration to `server/.env`:
 GEMINI_API_KEY=your_api_key_here
 
 # Optional: Override the default Gemini model.
-GEMINI_MODEL=gemini-4-hydrogen
+GEMINI_MODEL=gemini-3.8-flash
 
 # Optional: Backend port (defaults to 4000).
 PORT=4000
@@ -131,12 +150,15 @@ To test the application:
 1. Open the application in two or more browser tabs.
 2. Join the same lecture code in each tab.
 3. Select **Lecturer** in one tab (and type a name) and **Student** in another (and pick a name from the list).
-4. Test messaging, polls, and voting.
-5. As a lecturer, upload a photo of the lecture hall; as a student, tap your face on it and confirm.
-6. As a lecturer, upload a lecture recording to generate an AI summary.
-7. As a lecturer, open the Assignments tab and create an assignment (for example, `ex1`) with its official instructions.
-8. As a student, open the same lecture room, select the assignment, upload a solution, and review the private AI feedback.
-9. As a lecturer, download the assignment's shared notes file to inspect the anonymized tips collected from successful reviews.
+4. Send a regular message in **Messages**, then switch to **Questions & Suggestions** and submit a question or suggestion. Verify that the two feeds remain separate.
+5. As a student, enable **Send anonymously** in Questions & Suggestions and verify that the post displays as **Anonymous Student**. The option is not available in Messages.
+6. As a lecturer, create a poll; as a student, vote, inspect results, and verify that a second vote is rejected. Close the poll as lecturer.
+7. As a lecturer, upload a lecture hall photograph; as a student, select your position and confirm attendance. Check lecturer visibility and manual attendance controls.
+8. As a lecturer, save attendance, then reopen the saved date from the attendance history and inspect or export the records.
+9. As a lecturer, upload a lecture recording and inspect the AI summary when processing finishes.
+10. As a lecturer, create an assignment (for example, `ex1`) with official instructions.
+11. As a student, select the assignment, upload a PDF, TXT, or Markdown solution, and review the private AI feedback.
+12. As a lecturer, download the assignment's shared notes file to inspect the generalized learning tips collected from successful reviews.
 
 You can check whether the backend is running by opening:
 
@@ -215,7 +237,7 @@ Add:
 
 ```env
 GEMINI_API_KEY=your_api_key_here
-GEMINI_MODEL=gemini-4-hydrogen
+GEMINI_MODEL=gemini-3.8-flash
 PORT=4000
 ```
 
@@ -280,7 +302,7 @@ Add:
 
 ```env
 GEMINI_API_KEY=your_api_key_here
-GEMINI_MODEL=gemini-4-hydrogen
+GEMINI_MODEL=gemini-3.8-flash
 PORT=4000
 ```
 
@@ -343,7 +365,7 @@ Add:
 
 ```env
 GEMINI_API_KEY=your_api_key_here
-GEMINI_MODEL=gemini-4-hydrogen
+GEMINI_MODEL=gemini-3.8-flash
 PORT=4000
 ```
 
@@ -418,6 +440,35 @@ New-NetFirewallRule -DisplayName "LectureHub Backend" -Direction Inbound -Protoc
 ```
 
 Only expose these ports on trusted networks. These firewall rules are intended for local development, not public deployment.
+
+## Automated testing
+
+From the project root, install dependencies and run the automated tests:
+
+```bash
+npm install
+npm install --prefix server
+npm install --prefix client
+npm test
+```
+
+To rerun tests automatically as files change:
+
+```bash
+npm run test:watch
+```
+
+The test suite uses the built-in **Node.js test runner** (`node --test tests/*.test.js`). Test files are located in `tests/`:
+
+| Test file | Coverage |
+|---|---|
+| `bidi.test.js` | Hebrew/English text direction and mixed-direction token handling |
+| `server.integration.test.js` | Health endpoint, student roster, lecture-code validation, attendance export access control |
+| `realtime.integration.test.js` | Lecture joining, chat validation and channel separation, anonymous posting restrictions, poll authorization and voting rules |
+
+**Verified baseline (November 23, 2026):** 12 tests passed, 0 failed; the Vite production build also succeeded. These results describe the tested version of the project, not a guarantee that every feature is covered.
+
+For test objectives, coverage gaps, and recommended next steps, see [`TESTING_STRATEGY.md`](TESTING_STRATEGY.md). Important remaining areas include full browser-based end-to-end tests, attendance history editing, assignment uploads and reviews, and Gemini error-handling tests with mocked external responses.
 
 ## Building the frontend
 
@@ -503,6 +554,8 @@ If port `4000` or `5173` is already being used by another process, stop that pro
 - **AI processing:** Lecture recordings and assignment submissions are sent to Google's Gemini API for analysis. Consider privacy, consent, and institutional data-handling requirements before uploading student work or recordings containing students' voices or personal information.
 - **Assignment data:** Assignment instructions, shared notes, and private review JSON files are stored under `server/data/assignments/` on the server filesystem. This data is not database-backed and is local to the server instance. The shared notes contain only generalized tips; individual reviews are stored in per-student folders and are not available through the student-facing API.
 - **Prototype identity:** Student submissions identify the student using the roster ID sent by the client. This is not secure authentication and must be replaced before production use.
+- **Anonymous Q&A:** Anonymous questions and suggestions display as **Anonymous Student** to participants, but this is presentation-level anonymity, not a guarantee of anonymity from the server or its operators.
+- **Test coverage:** Automated tests cover selected utility, HTTP, and Socket.IO behavior; they do not yet exercise every UI workflow or live Gemini response.
 
 ## Next production steps
 
@@ -524,6 +577,10 @@ If port `4000` or `5173` is already being used by another process, stop that pro
 | AI processing | Google Gemini API (`@google/genai`) |
 | File uploads | Multer |
 | Icons | Lucide React |
+| Testing | Node.js built-in test runner (`node --test`) |
+| Development process management | concurrently |
+| Saved attendance | Local JSON file |
+| Assignments and reviews | Local filesystem and JSON |
 
 Useful documentation:
 
