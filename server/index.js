@@ -2128,6 +2128,12 @@ io.on("connection", (socket) => {
 
 const PORT = Number(process.env.PORT || 4000);
 
-httpServer.listen(PORT, () => {
-  console.log(`LectureHub server listening on http://localhost:${PORT}`);
-});
+export { app, httpServer, io };
+
+// Start the server only when this module is executed directly. Tests can import
+// the application and HTTP server without opening the default port.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  httpServer.listen(PORT, () => {
+    console.log(`LectureHub server listening on http://localhost:${PORT}`);
+  });
+}
