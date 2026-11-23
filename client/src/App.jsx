@@ -4,12 +4,13 @@ import {
   GraduationCap, Radio, Users, MessageCircle, BarChart3, Send, Plus,
   CircleHelp, Lightbulb, MessageSquare, Wifi, WifiOff, X, Check,
   Presentation, BookOpen, Sparkles, LogOut, Upload, FileAudio,
-  FileVideo, Clock, AlertCircle, ChevronDown, ChevronUp, FileText, Camera
+  FileVideo, Clock, AlertCircle, ChevronDown, ChevronUp, FileText, Camera, ClipboardList
 } from "lucide-react";
 import "./join.css";
 import "./tabs.css";
 import AttendancePanel from "./Attendance.jsx";
 import LectureSummary from "./LectureSummary.jsx";
+import AssignmentsPanel from "./Assignments.jsx";
 
 const SERVER =
   import.meta.env.VITE_SERVER_URL ||
@@ -1006,6 +1007,20 @@ export default function App() {
             )}
           </div>
 
+          <div
+            id="tabpanel-assignments"
+            role="tabpanel"
+            aria-labelledby="tab-assignments"
+            hidden={activeTab !== "assignments"}
+          >
+            <AssignmentsPanel
+              server={SERVER}
+              code={form.code}
+              role={myRole}
+              studentId={form.studentId}
+            />
+          </div>
+
           <footer className="footer">
             LectureHub <span>·</span> Built for better learning
             {myRole === "Lecturer" && (
@@ -1287,6 +1302,7 @@ function ChatMessage({ item }) {
 const LECTURE_TABS = [
   { id: "lecture", label: "Lecture", Icon: BookOpen },
   { id: "attendance", label: "Attendance", Icon: Camera },
+  { id: "assignments", label: "Assignments", Icon: ClipboardList },
 ];
 
 function LectureTabs({ active, onChange, count, countLabel }) {

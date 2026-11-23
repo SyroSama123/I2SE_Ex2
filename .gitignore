@@ -11,3 +11,6 @@ build/
 # Saved attendance contains student names and emails
 server/data/attendance-history.json
 server/data/attendance-history.json.*.tmp
+
+# Assignment data includes student submissions and private AI reviews
+server/data/assignments/

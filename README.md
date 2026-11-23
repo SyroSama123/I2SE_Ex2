@@ -1,6 +1,6 @@
 # LectureHub
 
-LectureHub is a university lecture companion application that provides real-time communication between lecturers and students. It includes lecture chat, live polls, participant tracking, lecture recording uploads, and AI-generated lecture summaries.
+LectureHub is a university lecture companion application that provides real-time communication between lecturers and students. It includes lecture chat, live polls, participant tracking, lecture recording uploads, AI-generated lecture summaries, and AI-powered assignment reviews.
 
 ## Features
 
@@ -17,6 +17,8 @@ LectureHub is a university lecture companion application that provides real-time
   - Important definitions
   - Timestamped sections
   - Study points
+- **AI assignment reviews:** Lecturers can create assignments with an ID, title, description, and official instructions. Students can submit PDF, TXT, or Markdown files and receive a private AI review with an overview, strengths, weaknesses, and actionable tips.
+- **Shared assignment knowledge:** Each assignment has a persistent `<assignment-id>_notes.txt` file. After a successful review, Gemini extracts only general, non-identifying learning tips for future reviews. Individual submissions and reviews are stored separately and are not exposed to other students.
 - **Responsive interface:** Supports desktop and mobile browsers.
 
 ## Requirements
@@ -69,7 +71,7 @@ You only need to perform this installation once, or again when dependencies chan
 
 ### 3. Configure the Gemini API key
 
-Lecture recording analysis requires a Google Gemini API key.
+Lecture recording analysis and AI assignment reviews require a Google Gemini API key.
 
 1. Visit [Google AI Studio](https://aistudio.google.com/apikey).
 2. Sign in with your Google account.
@@ -132,6 +134,9 @@ To test the application:
 4. Test messaging, polls, and voting.
 5. As a lecturer, upload a photo of the lecture hall; as a student, tap your face on it and confirm.
 6. As a lecturer, upload a lecture recording to generate an AI summary.
+7. As a lecturer, open the Assignments tab and create an assignment (for example, `ex1`) with its official instructions.
+8. As a student, open the same lecture room, select the assignment, upload a solution, and review the private AI feedback.
+9. As a lecturer, download the assignment's shared notes file to inspect the anonymized tips collected from successful reviews.
 
 You can check whether the backend is running by opening:
 
@@ -495,7 +500,9 @@ If port `4000` or `5173` is already being used by another process, stop that pro
 - **Temporary recording storage:** Uploaded recordings are temporarily stored on the server for processing. Successfully processed recordings are removed after processing; failed uploads may remain available for retry.
 - **Vote restrictions:** The current implementation limits voting to one vote per socket session. Production should enforce voting restrictions using authenticated student identities and persistent storage.
 - **Attendance is self-reported:** Students pick their own name from the roster without logging in, so one person could tag on behalf of another. The lecturer's review of the named pins is the safeguard. Hall photos are held in server memory only and are lost on restart. Saved attendance, including student emails, is stored in `server/data/attendance-history.json`, which is excluded from git; unsaved marks are lost on restart.
-- **AI processing:** Lecture recordings are sent to Google's Gemini API for analysis. Consider privacy, consent, and institutional data-handling requirements before uploading recordings containing students' voices or personal information.
+- **AI processing:** Lecture recordings and assignment submissions are sent to Google's Gemini API for analysis. Consider privacy, consent, and institutional data-handling requirements before uploading student work or recordings containing students' voices or personal information.
+- **Assignment data:** Assignment instructions, shared notes, and private review JSON files are stored under `server/data/assignments/` on the server filesystem. This data is not database-backed and is local to the server instance. The shared notes contain only generalized tips; individual reviews are stored in per-student folders and are not available through the student-facing API.
+- **Prototype identity:** Student submissions identify the student using the roster ID sent by the client. This is not secure authentication and must be replaced before production use.
 
 ## Next production steps
 
