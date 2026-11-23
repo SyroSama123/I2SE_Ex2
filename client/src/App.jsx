@@ -27,6 +27,7 @@ const initialForm = {
 
 const initialState = {
   messages: [],
+  questionMessages: [],
   poll: null,
   participants: 0,
   recordings: [],
@@ -56,6 +57,8 @@ export default function App() {
 
   const [message, setMessage] = useState("");
   const [kind, setKind] = useState("question");
+  const [chatChannel, setChatChannel] = useState("qa");
+  const [anonymous, setAnonymous] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
 
@@ -100,13 +103,13 @@ export default function App() {
         ...initialState,
         ...next,
         recordings: next.recordings ?? [],
+        questionMessages: next.questionMessages ?? [],
       });
 
     const onNew = (item) => {
-      setState((s) => ({
-        ...s,
-        messages: [...s.messages, item].slice(-300),
-      }));
+      setState((s) => item.chatChannel === "qa"
+        ? { ...s, questionMessages: [...s.questionMessages, item].slice(-300) }
+        : { ...s, messages: [...s.messages, item].slice(-300) });
     };
 
     socket.on("connect", onConnect);
@@ -167,6 +170,7 @@ export default function App() {
           ...initialState,
           ...res.state,
           recordings: res.state?.recordings ?? [],
+          questionMessages: res.state?.questionMessages ?? [],
         });
 
         // Students' display names come from the roster on the server.
@@ -187,11 +191,12 @@ export default function App() {
 
     if (!message.trim()) return;
 
-    socket.emit("chat:send", { kind, body: message }, (res) => {
+    socket.emit("chat:send", { kind: chatChannel === "qa" ? kind : "message", body: message, chatChannel, anonymous: chatChannel === "qa" && anonymous }, (res) => {
       if (!res?.ok) {
         setToast(res?.error || "Message could not be sent.");
       } else {
         setMessage("");
+        setAnonymous(false);
       }
     });
   };
@@ -568,7 +573,7 @@ export default function App() {
             <Stat
               icon={<MessageCircle />}
               label="Messages"
-              value={state.messages.length}
+              value={state.messages.length + state.questionMessages.length}
               note="In this session"
             />
 
@@ -594,8 +599,8 @@ export default function App() {
             <section className="panel chat-panel">
               <div className="panel-head">
                 <div>
-                  <h3>Lecture discussion</h3>
-                  <p>Questions, ideas and conversation</p>
+                  <h3>{chatChannel === "qa" ? "Questions & Suggestions" : "Messages"}</h3>
+                  <p>{chatChannel === "qa" ? "Ask questions or share suggestions, anonymously if you prefer" : "General conversation between students and lecturer"}</p>
                 </div>
 
                 <div className="member-count">
@@ -605,55 +610,43 @@ export default function App() {
               </div>
 
               <div className="chat-stream">
-                {state.messages.length === 0 ? (
+                {(chatChannel === "qa" ? state.questionMessages : state.messages).length === 0 ? (
                   <div className="empty-state">
                     <div className="empty-icon">
                       <MessageSquare />
                     </div>
                     <b>Start the conversation</b>
                     <p>
-                      Be the first to ask a question or share an idea.
+                      {chatChannel === "qa" ? "Be the first to ask a question or share an idea." : "Start a conversation."}
                     </p>
                   </div>
                 ) : (
-                  state.messages.map((item) => (
+                  (chatChannel === "qa" ? state.questionMessages : state.messages).map((item) => (
                     <ChatMessage key={item.id} item={item} />
                   ))
                 )}
               </div>
 
               <form className="composer" onSubmit={sendMessage}>
-                <div className="composer-tools">
-                  <button
-                    type="button"
-                    className={`type-chip ${kind === "question" ? "selected" : ""}`}
-                    onClick={() => setKind("question")}
-                  >
-                    <CircleHelp size={14} /> Question
+                <div className="chat-channel-switch">
+                  <button type="button" className={`chat-channel-tab ${chatChannel === "qa" ? "active" : ""}`} onClick={() => { setChatChannel("qa"); setKind("question"); setAnonymous(false); }}>
+                    <CircleHelp size={14} /> Questions & Suggestions
                   </button>
-
-                  <button
-                    type="button"
-                    className={`type-chip ${kind === "suggestion" ? "selected" : ""}`}
-                    onClick={() => setKind("suggestion")}
-                  >
-                    <Lightbulb size={14} /> Suggestion
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`type-chip ${kind === "message" ? "selected" : ""}`}
-                    onClick={() => setKind("message")}
-                  >
-                    <MessageSquare size={14} /> Message
+                  <button type="button" className={`chat-channel-tab ${chatChannel === "messages" ? "active" : ""}`} onClick={() => { setChatChannel("messages"); setKind("message"); setAnonymous(false); }}>
+                    <MessageSquare size={14} /> Messages
                   </button>
                 </div>
+                {chatChannel === "qa" && <div className="composer-tools">
+                  <button type="button" className={`type-chip ${kind === "question" ? "selected" : ""}`} onClick={() => setKind("question")}><CircleHelp size={14} /> Question</button>
+                  <button type="button" className={`type-chip ${kind === "suggestion" ? "selected" : ""}`} onClick={() => setKind("suggestion")}><Lightbulb size={14} /> Suggestion</button>
+                </div>}
+                {chatChannel === "qa" && form.role === "Student" && <label className="anonymous-toggle"><input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} /> Send anonymously <span>Your name will be hidden from the chat</span></label>}
 
                 <div className="composer-input">
                   <input
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Write a message to the lecturer..."
+                    placeholder={chatChannel === "qa" ? (kind === "question" ? "Ask a question..." : "Share a suggestion...") : "Write a message..."}
                     maxLength={1000}
                   />
 
@@ -667,8 +660,7 @@ export default function App() {
                 </div>
 
                 <div className="composer-hint">
-                  Keep it constructive. Your message is visible to everyone
-                  in this lecture.
+                  {chatChannel === "qa" ? (anonymous ? "Your post will appear as Anonymous Student." : "Questions and suggestions are visible to everyone in this lecture.") : "Messages are visible to everyone in this lecture."}
                 </div>
               </form>
             </section>
@@ -1273,13 +1265,13 @@ function ChatMessage({ item }) {
         {isLecturer ? (
           <Presentation size={17} />
         ) : (
-          item.author.slice(0, 1).toUpperCase()
+          item.anonymous ? "A" : item.author.slice(0, 1).toUpperCase()
         )}
       </div>
 
       <div className="message-body">
         <div className="message-meta">
-          <b>{item.author}</b>
+          <b>{item.anonymous ? "Anonymous Student" : item.author}</b>
 
           {isLecturer && (
             <span className="lecturer-tag">LECTURER</span>

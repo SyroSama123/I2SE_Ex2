@@ -1837,3 +1837,49 @@ button {
     display: none;
   }
 }
+/* Separate the Q&A space from general messages. */
+.chat-channel-switch {
+  display: flex;
+  gap: 7px;
+  margin-bottom: 11px;
+}
+
+.chat-channel-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  border: 1px solid #e8edf3;
+  background: #fff;
+  color: #8794a7;
+  border-radius: 7px;
+  padding: 9px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+
+.chat-channel-tab.active {
+  background: #edf3fd;
+  border-color: #dce7f8;
+  color: #456ba6;
+}
+
+.anonymous-toggle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: #5d6b80;
+  font-size: 10px;
+  margin: 2px 0 10px;
+  cursor: pointer;
+}
+.anonymous-toggle input {
+  accent-color: #315b9c;
+}
+.anonymous-toggle span {
+  color: #9aa5b5;
+  font-size: 9px;
+}

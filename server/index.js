@@ -700,7 +700,8 @@ function snapshot(code, viewer) {
   const lecture = getLecture(code);
 
   return {
-    messages: lecture.messages,
+    messages: lecture.messages.filter((m) => m.chatChannel !== "qa"),
+    questionMessages: lecture.messages.filter((m) => m.chatChannel === "qa" || m.kind === "question" || m.kind === "suggestion"),
     poll: lecture.poll
       ? {
           ...lecture.poll,
@@ -1941,7 +1942,7 @@ io.on("connection", (socket) => {
     ack({ ok: true });
   });
 
-  socket.on("chat:send", ({ kind, body } = {}, ack = () => {}) => {
+  socket.on("chat:send", ({ kind, body, chatChannel, anonymous } = {}, ack = () => {}) => {
     const code = socket.data.lectureCode;
 
     if (!code) {
@@ -1954,15 +1955,22 @@ io.on("connection", (socket) => {
       return ack({ ok: false, error: "Message cannot be empty." });
     }
 
-    if (!["question", "suggestion", "message"].includes(kind)) {
+    chatChannel = chatChannel === "qa" ? "qa" : "messages";
+    if (chatChannel === "qa") {
+      if (!["question", "suggestion"].includes(kind)) kind = "question";
+      anonymous = socket.data.role === "Student" && Boolean(anonymous);
+    } else {
       kind = "message";
+      anonymous = false;
     }
 
     const item = {
       id: randomUUID(),
-      author: socket.data.name,
+      author: anonymous ? "Anonymous Student" : socket.data.name,
       role: socket.data.role,
       kind,
+      chatChannel,
+      anonymous,
       body,
       createdAt: new Date().toISOString(),
     };
