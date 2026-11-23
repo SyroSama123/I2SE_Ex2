@@ -2,260 +2,393 @@
 
 ## 1. Introduction
 
-LectureHub is a web-based platform designed to support interaction between lecturers and students during university lectures. The system provides real-time communication, interactive polls, attendance management, and AI-generated summaries of recorded lectures.
+LectureHub is a browser-based university lecture companion built with **React and Vite** on the frontend, **Node.js and Express** on the backend, and **Socket.IO** for real-time interaction. It supports lecture participation, separate general-message and question/suggestion chats, anonymous student Q&A, live polls, photo-based attendance, dated attendance history, AI-generated lecture summaries, and AI-assisted assignment reviews.
 
-The application is divided into three main architectural areas:
+The architecture has four cooperating areas:
 
-- **Frontend:** Provides the user interface and handles user interaction.
-- **Backend:** Manages lecture sessions, communication, attendance, file uploads, and application data.
-- **External AI Service:** Processes uploaded lecture recordings and generates summaries using Google's Gemini API.
+- **Frontend:** React views and state management for lecturers and students.
+- **Backend:** HTTP endpoints, Socket.IO event handlers, lecture state, validation, and file processing.
+- **Storage:** In-memory active lecture state, JSON-based roster and saved assignment/attendance data, and temporary upload files.
+- **External AI:** Google's Gemini API for recording summarization and assignment review.
 
-The following sections describe the main software components and their responsibilities.
+The components below describe *logical responsibilities*. Several are implemented as functions or sections within `client/src/App.jsx` and `server/index.js`, rather than as standalone JavaScript classes or services.
 
 ## 2. Frontend Components
 
-### 2.1 Main Application Component
+### 2.1 Main Application and Lecture Workspace
 
-**Technology:** React
+**Technology:** React, Socket.IO Client  
+**Primary implementation:** `client/src/App.jsx`
 
-The main application component coordinates the frontend and manages the overall application state. It handles the transition between the lecture joining screen and the main lecture interface.
+Responsibilities:
 
-Its responsibilities include:
+- Maintain user name, role, selected student identity, and lecture code.
+- Connect to the server, join a lecture room, and process server acknowledgements.
+- Maintain lecture snapshots and real-time updates.
+- Coordinate chat, polls, attendance, assignment review, and recording summary interfaces.
+- Support logout and reset local lecture state.
+- Display responsive desktop/mobile lecture views.
 
-- Managing user information, including name, role, and lecture code.
-- Establishing and maintaining the Socket.IO connection.
-- Managing lecture data received from the backend.
-- Coordinating the chat, polls, attendance, and recording interfaces.
-- Providing logout functionality and resetting the application state when a user leaves a lecture.
+### 2.2 Lecture Joining Interface
 
-### 2.2 Lecture Joining Component
+**Technology:** React, HTTP API, Socket.IO Client  
+**Primary implementation:** `client/src/App.jsx`
 
-**Technology:** React
+Responsibilities:
 
-This component provides the interface through which users enter a lecture.
+- Retrieve the student roster using `GET /api/students`.
+- Let students select a roster identity and lecturers enter a display name.
+- Collect the lecture code and chosen role.
+- Submit the `lecture:join` event and show validation errors.
+- Enter the lecture workspace after a successful server acknowledgement.
 
-Its responsibilities include:
+### 2.3 General Messages and Questions & Suggestions
 
-- Allowing lecturers to enter their name and lecture code.
-- Allowing students to select their name from the course roster.
-- Retrieving the student roster from the backend.
-- Submitting the joining request to the server.
-- Displaying validation errors when the provided information is invalid.
+**Technology:** React, Socket.IO Client  
+**Primary implementation:** `client/src/App.jsx`
 
-### 2.3 Chat Component
+The chat interface contains **two separate channels**:
 
-**Technology:** React, Socket.IO Client
+- **Messages:** General conversation, using message kind `message`.
+- **Questions & Suggestions:** A combined channel for message kinds `question` and `suggestion`.
 
-The chat component enables students and lecturers to communicate during an active lecture.
+Responsibilities:
 
-Its responsibilities include:
+- Switch between channels and render the corresponding message collection.
+- Send `chat:send` events containing the message body, kind, channel, and anonymity preference.
+- Display new messages received through `chat:new` without refreshing.
+- Allow **students** to post questions or suggestions anonymously; display these as **Anonymous Student**.
+- Disable anonymous posting for general messages and for lecturers.
+- Keep the general-message channel distinct from the Q&A channel in client state and server snapshots.
 
-- Sending messages to the backend.
-- Displaying messages received from other participants.
-- Supporting different message types, including questions, suggestions, and regular messages.
-- Updating the chat interface in real time without requiring a page refresh.
+Anonymity concerns the displayed identity, not cryptographic anonymity or anonymity from the server.
 
-### 2.4 Poll Component
+### 2.4 Live Poll Interface
 
-**Technology:** React, Socket.IO Client
+**Technology:** React, Socket.IO Client  
+**Primary implementation:** `client/src/App.jsx`
 
-The poll component provides interactive questions that lecturers can publish during a lecture.
+Responsibilities:
 
-Its responsibilities include:
+- Let lecturers create polls with questions and multiple answer options.
+- Present active polls to students.
+- Submit votes and display aggregated results.
+- Prevent repeated votes for the same poll through server-side validation.
+- Let lecturers close a poll and distribute its final state.
 
-- Allowing lecturers to create polls with multiple answer options.
-- Allowing students to submit votes.
-- Displaying voting results.
-- Preventing students from voting more than once in the same poll.
-- Allowing lecturers to close active polls.
+### 2.5 Attendance Interface
 
-### 2.5 Attendance Component
+**Technology:** React, HTTP API, Socket.IO Client  
+**Primary implementation:** `client/src/Attendance.jsx`
 
-**Technology:** React, Socket.IO Client, HTTP API
+Responsibilities:
 
-The attendance component provides a photo-based attendance mechanism.
+- Display the lecture hall photo uploaded by the lecturer.
+- Let a student mark their approximate position on the photo.
+- Display the student's own attendance state without exposing other students' positions.
+- Show lecturers attendance pins, roster names, and counts.
+- Support lecturer-initiated manual marking and removal.
+- Support replacing or deleting the photo and exporting attendance records.
+- Display the active attendance date and related session information.
 
-Its responsibilities include:
+### 2.6 Attendance History Interface
 
-- Displaying the photograph of the lecture hall uploaded by the lecturer.
-- Allowing students to select their approximate position on the photograph and confirm their attendance.
-- Displaying the student's own attendance status.
-- Allowing lecturers to view attendance positions and associated student names.
-- Allowing lecturers to manually mark students as present or remove attendance records.
-- Supporting replacement and deletion of the attendance photograph.
-- Allowing lecturers to export attendance information as a CSV file.
+**Technology:** React, HTTP API  
+**Primary implementation:** `client/src/AttendanceHistory.jsx`
 
-### 2.6 Recording and Summary Interface
+Responsibilities:
 
-**Technology:** React, HTTP API
+- Show saved attendance sessions by date.
+- Save the current session's attendance records.
+- Reopen a saved session for further changes.
+- Close a reopened session and return to the current session.
+- Support viewing and managing saved attendance information and exporting records.
 
-This component provides the interface for uploading lecture recordings and accessing their AI-generated summaries.
+The attendance history is a distinct feature from the active photo-based attendance interface.
 
-Its responsibilities include:
+### 2.7 Recording and Lecture Summary Interface
 
-- Allowing lecturers to select and upload audio or video recordings.
-- Displaying recording information and processing status.
-- Showing generated summaries when processing is complete.
-- Displaying errors when processing fails.
-- Allowing lecturers to retry processing when the original recording is still available.
+**Technology:** React, HTTP API, Socket.IO updates  
+**Primary implementation:** `client/src/LectureSummary.jsx` and `client/src/App.jsx`
+
+Responsibilities:
+
+- Let lecturers upload supported audio or video recordings.
+- Display recording metadata and processing status.
+- Present structured AI-generated lecture summaries to participants.
+- Show processing errors and provide retry functionality when the original uploaded file remains available.
+
+### 2.8 Assignment and AI Review Interface
+
+**Technology:** React, HTTP API  
+**Primary implementation:** `client/src/Assignments.jsx`
+
+Responsibilities:
+
+- Let lecturers create assignments with an identifier, title, description, and instructions.
+- List assignments associated with a lecture.
+- Let students upload supported submission files for AI feedback.
+- Display review results and a student's previous reviews.
+- Support assignment-related notes and review workflows provided by the backend.
+
+Assignment reviews are **AI-generated feedback**, not authoritative grading or a substitute for lecturer assessment.
+
+### 2.9 Text Direction Utilities and Presentation
+
+**Technology:** JavaScript, CSS  
+**Primary implementation:** `client/src/bidi.js` and frontend stylesheets
+
+Responsibilities:
+
+- Detect Hebrew-dominant and English text direction.
+- Handle mixed right-to-left and left-to-right content.
+- Provide responsive layouts and feature-specific presentation.
 
 ## 3. Backend Components
 
 ### 3.1 HTTP API and Application Server
 
-**Technology:** Node.js, Express.js
+**Technology:** Node.js, Express.js  
+**Primary implementation:** `server/index.js`
 
-The backend server provides the HTTP API used by the frontend and coordinates server-side operations.
+Responsibilities:
 
-Its responsibilities include:
+- Expose health and roster endpoints, including `GET /health` and `GET /api/students`.
+- Receive and validate recording, attendance-photo, and assignment uploads.
+- Provide attendance history actions and CSV exports.
+- Create and retrieve assignments, submissions, and AI reviews.
+- Handle recording processing and retry requests.
+- Apply input validation and prototype role-based restrictions.
+- Return structured success and error responses.
 
-- g endExposinpoints for retrieving the student roster.
-- Handling lecture recording uploads.
-- Handling attendance photograph uploads and deletion.
-- Providing access to the attendance photograph.
-- Generating and exporting attendance reports in CSV format.
-- Handling recording-processing retry requests.
-- Validating incoming requests and returning appropriate responses.
+### 3.2 Real-Time Communication
 
-### 3.2 Real-Time Communication Component
+**Technology:** Socket.IO  
+**Primary implementation:** `server/index.js`
 
-**Technology:** Socket.IO
+Responsibilities:
 
-This component manages real-time communication between connected users and the server.
+- Manage connections, lecture rooms, joins, and disconnects.
+- Handle `chat:send` and broadcast `chat:new` events.
+- Handle `poll:create`, `poll:vote`, and `poll:close` events.
+- Handle `attendance:tag`, `attendance:untag`, `attendance:mark`, and `attendance:remove` events.
+- Broadcast changes to lecture state and participant counts.
+- Return **role-aware attendance snapshots** so students receive only their own record, while lecturers receive the attendance overview.
 
-Its responsibilities include:
+### 3.3 Lecture Session and Participant State
 
-- Managing connections and disconnections.
-- Adding participants to lecture-specific rooms.
-- Broadcasting chat messages.
-- Synchronizing poll creation, voting, and closing.
-- Processing attendance updates.
-- Updating the number of connected participants.
-- Broadcasting lecture state changes to the relevant participants.
+**Technology:** Node.js Maps and objects  
+**Primary implementation:** `server/index.js`
 
-The component also provides role-aware lecture updates, so students and lecturers receive the attendance information appropriate to their roles.
+Responsibilities:
 
-### 3.3 Lecture and Participant Management Component
+- Get or create a lecture by code.
+- Track connected participants and their lecture-room membership.
+- Hold messages, the current poll, vote counts, recordings, and active attendance state.
+- Build snapshots for clients, including separate `messages` and `questionMessages` collections.
+- Remove participant connections on disconnect.
 
-**Technology:** Node.js
+Active lecture state is held in memory; it is not backed by a production database.
 
-This component manages the information associated with active lecture sessions and their connected participants.
+### 3.4 Chat Validation and Channel Routing
 
-Its responsibilities include:
+**Technology:** Socket.IO, Node.js
 
-- Maintaining lecture-specific data.
-- Tracking connected participants.
-- Storing chat messages and poll information.
-- Maintaining voting results.
-- Managing attendance records.
-- Maintaining lecture recording metadata and processing statuses.
-- Providing updated lecture state to connected clients.
+Responsibilities:
 
-### 3.4 Attendance Management Component
+- Validate that a sender has joined a lecture and that message content is acceptable.
+- Normalize messages into the `messages` or `qa` channel.
+- Accept question/suggestion kinds for Q&A and force the regular-message kind for general chat.
+- Honor anonymous posting only for student Q&A.
+- Store the public-facing author label and broadcast the resulting message to the lecture room.
 
-**Technology:** Node.js, Express.js, Socket.IO, Multer
+### 3.5 Poll Management
 
-This component implements the server-side attendance functionality.
+**Technology:** Socket.IO, Node.js
 
-Its responsibilities include:
+Responsibilities:
 
-- Managing the uploaded lecture hall photograph.
-- Storing attendance records and student-selected image coordinates.
-- Validating attendance requests.
-- Preventing duplicate attendance records for the same student.
-- Supporting manual attendance updates by lecturers.
-- Removing photo-based attendance records when the photograph is replaced or deleted.
-- Generating CSV attendance reports.
+- Validate lecturer-only poll creation and closing.
+- Validate poll options and student voting requests.
+- Track vote counts and prevent duplicate votes for the same poll.
+- Broadcast updated poll results and status.
 
-### 3.5 Recording Upload and Processing Component
+### 3.6 Attendance and History Management
 
-**Technology:** Node.js, Express.js, Multer, Google GenAI SDK
+**Technology:** Node.js, Express, Socket.IO, Multer, JSON file storage
 
-This component handles the processing workflow for uploaded lecture recordings.
+Responsibilities:
 
-Its responsibilities include:
+- Manage the active attendance photo and student-selected coordinates.
+- Associate attendance records with roster student identifiers.
+- Support manual attendance marking and removal by lecturers.
+- Provide role-aware attendance information.
+- Save attendance sessions by lecture code and date.
+- Load saved records, reopen historical sessions, and close reopened sessions.
+- Export attendance information to CSV.
 
-- Receiving audio and video files from lecturers.
-- Validating file formats and upload sizes.
-- Temporarily storing uploaded recordings.
-- Sending recordings for AI processing.
-- Managing processing states, including uploaded, processing, completed, and failed.
-- Handling processing errors and retry attempts.
-- Cleaning up temporary files after successful processing.
+**Storage distinction:** Active attendance state and photo data are held in server memory, while saved attendance history is loaded from and written to server-side storage. The saved history is not equivalent to a persistent copy of every uploaded photo.
 
-### 3.6 Data and Student Roster Component
+### 3.7 Recording Upload and AI Summarization
 
-**Technology:** JSON, Node.js
+**Technology:** Express, Multer, Google GenAI SDK, Node.js filesystem
 
-This component provides the student information used by the application.
+Responsibilities:
 
-Its responsibilities include:
+- Validate uploaded audio/video files and upload limits.
+- Store recordings temporarily and create recording metadata.
+- Process recordings asynchronously through Gemini.
+- Track uploaded, processing, completed, and failed states.
+- Save the generated structured summary in lecture state.
+- Delete local temporary recordings after successful processing.
+- Preserve a failed recording file when retry is supported.
+- Notify connected participants of processing updates.
 
-- Loading the course roster from a JSON file.
-- Providing student information to the frontend for the joining interface.
-- Validating student selections when joining a lecture.
-- Associating attendance records with student identifiers.
+### 3.8 Assignment Management and AI Review
 
-## 4. External AI Component
+**Technology:** Express, Multer, Node.js filesystem, Google GenAI SDK
 
-### 4.1 AI Lecture Summarization Service
+Responsibilities:
+
+- Create and list lecture-specific assignments.
+- Validate assignment IDs, instructions, and submission files.
+- Store assignment metadata and related notes in server-side files.
+- Accept student submissions and request Gemini-generated reviews.
+- Store and retrieve student-specific review history.
+- Handle review failures and protect student-specific results through the prototype's role and identity checks.
+
+Unlike the active chat and poll state, assignment-related data uses server-side filesystem storage.
+
+### 3.9 Student Roster and Data Utilities
+
+**Technology:** Node.js, JSON
+
+Responsibilities:
+
+- Load the course roster from a JSON file.
+- Provide roster data to the joining interface.
+- Validate selected student identities.
+- Associate attendance and assignment records with roster identifiers.
+- Read and write the persisted data used by attendance history and assignments.
+
+## 4. External AI Components
+
+### 4.1 Lecture Recording Summarization
 
 **Technology:** Google Gemini API, Google GenAI SDK
 
-The AI component processes uploaded lecture recordings and generates structured summaries.
+The backend sends an uploaded recording to Gemini and requests a structured lecture summary, including an overview, key points, definitions, topic-based sections, and study material. The backend processes the response and exposes the resulting summary through lecture state.
 
-Its responsibilities include:
+### 4.2 Assignment Review
 
-- Receiving uploaded recordings through the backend processing workflow.
-- Processing audio or video content using the Gemini API.
-- Generating an overview of the lecture.
-- Extracting important points and definitions.
-- Producing topic-based sections with summaries.
-- Generating study points for students.
-- Returning structured summary data to the backend.
+**Technology:** Google Gemini API, Google GenAI SDK
 
-The backend stores the resulting summary in the lecture's recording information and makes it available to connected users.
+The backend supplies assignment instructions and a student's submission to Gemini to obtain structured feedback. Supplementary notes may provide context but do not replace official assignment requirements. Review results are made available through student-specific assignment endpoints.
+
+Both AI workflows depend on an external service and can fail because of network errors, invalid responses, model availability, or service limits.
 
 ## 5. Component Interaction
 
-The main components interact through HTTP requests and Socket.IO events.
+The frontend communicates with the backend through two interfaces:
 
-The frontend communicates with the backend in two primary ways:
+- **HTTP/JSON:** Student roster, uploads, attendance history, exports, assignments, submissions, reviews, and recording operations.
+- **Socket.IO:** Lecture joining, live chat, polls, attendance actions, participant counts, and lecture-state synchronization.
 
-- **HTTP API:** Used for operations such as retrieving the student roster, uploading files, managing attendance photographs, and exporting attendance reports.
-- **Socket.IO:** Used for real-time operations such as joining lectures, sending messages, voting in polls, updating attendance, and synchronizing lecture information.
+The backend additionally uses filesystem storage for persisted records and temporary uploads, and invokes Gemini for the two AI workflows.
 
-The backend also communicates with the external Gemini service when processing lecture recordings.
+```mermaid
+flowchart TB
+    subgraph Frontend[Frontend - React / Vite]
+        App[Main App and Joining]
+        Chat[Messages and Anonymous Q&A]
+        Polls[Poll Interface]
+        Attendance[Attendance Interface]
+        History[Attendance History]
+        Recordings[Recording Summaries]
+        Assignments[Assignments and AI Reviews]
+        App --> Chat
+        App --> Polls
+        App --> Attendance
+        App --> History
+        App --> Recordings
+        App --> Assignments
+    end
 
-The following diagram illustrates the high-level component structure:
+    subgraph Backend[Backend - Node.js / Express]
+        API[HTTP API]
+        Socket[Socket.IO Events]
+        State[Lecture and Participant State]
+        AttendSvc[Attendance and History Logic]
+        RecordSvc[Recording Processing]
+        AssignSvc[Assignment Review Logic]
+        Socket <--> State
+        API <--> AttendSvc
+        API <--> RecordSvc
+        API <--> AssignSvc
+    end
 
-```text
-                    LectureHub
-                        |
-          +-------------+-------------+
-          |                           |
-      Frontend                     Backend
-       React                    Node.js / Express
-          |                           |
-    +-----+------+             +------+------+
-    |     |      |             |      |      |
-   Chat  Polls Attendance     HTTP  Socket  Lecture
-    |     |      |             API   .IO    Management
-    |     |      |              |     |      |
-    +-----+------+--------------+-----+------+
-                                  |
-                         +--------+--------+
-                         |                 |
-                   Attendance        Recording
-                   Management        Processing
-                                         |
-                                    Gemini API
+    Chat <--> Socket
+    Polls <--> Socket
+    Attendance <--> Socket
+    Attendance <--> API
+    History <--> API
+    Recordings <--> API
+    Assignments <--> API
+    App <--> API
+    App <--> Socket
+
+    subgraph Storage[Server Storage]
+        Roster[(Student Roster JSON)]
+        HistoryFiles[(Saved Attendance History)]
+        AssignmentFiles[(Assignments and Reviews)]
+        Temp[(Temporary Upload Files)]
+    end
+
+    API --> Roster
+    AttendSvc <--> HistoryFiles
+    AssignSvc <--> AssignmentFiles
+    RecordSvc <--> Temp
+    AssignSvc <--> Temp
+
+    Gemini[Google Gemini API]
+    RecordSvc <--> Gemini
+    AssignSvc <--> Gemini
 ```
 
-## 6. Summary
+### 5.1 Example: Anonymous Question
 
-LectureHub consists of frontend, backend, and external AI components that work together to provide an interactive lecture environment.
+1. A student selects **Questions & Suggestions** and enables **Send anonymously**.
+2. The frontend emits `chat:send` with `chatChannel: "qa"`, an appropriate `kind`, the message body, and `anonymous: true`.
+3. The backend validates the joined student and the channel, stores the message with the public label **Anonymous Student**, and broadcasts `chat:new`.
+4. Clients add the message to the Q&A chat, not the general Messages chat.
 
-The frontend is responsible for user interaction and presentation. The backend manages lecture sessions, communication, attendance, and recording processing. The external Gemini service provides AI-based analysis of uploaded lecture recordings.
+### 5.2 Example: Assignment Review
 
-Together, these components support the platform's main functionality: real-time lecture interaction, attendance management, and AI-assisted learning.
+1. A lecturer creates an assignment through the HTTP API.
+2. The backend validates and saves assignment metadata and instructions.
+3. A student uploads a supported submission for that assignment.
+4. The backend invokes Gemini with the assignment instructions and submission.
+5. The resulting feedback is saved and made available to the student through the review interface.
+
+### 5.3 Example: Saved Attendance Session
+
+1. The lecturer manages the active session's attendance records.
+2. The lecturer saves the session; the backend stores a dated attendance snapshot.
+3. The lecturer can later view or reopen a saved date.
+4. Updates to the reopened session are handled by the attendance/history backend and can be saved again.
+
+## 6. Design Considerations and Limitations
+
+- **Prototype identity and authorization:** Lecturer/student roles and student identities are not protected by production-grade authentication. Role-based checks must not be treated as strong security boundaries.
+- **Mixed persistence:** Chat, live polls, participant connections, and active recording metadata are in memory. Saved attendance history and assignment-related records use filesystem persistence. There is no production database.
+- **Attendance is self-reported:** Selecting a position on a photograph does not independently verify physical presence.
+- **Limited anonymity:** Anonymous Q&A hides the student name in the shared message display; it does not guarantee anonymity from the server or its operators.
+- **Temporary media:** Uploaded recordings are temporary; successful processing removes the local recording, while failed recordings may be retained for retry. Active attendance photographs are not a durable media archive.
+- **External AI dependency:** Summary and review generation depend on Gemini availability and output quality. AI feedback may be incomplete or incorrect.
+- **Prototype scalability:** In-memory lecture state and local filesystem persistence are not designed for distributed, multi-server deployment without architectural changes.
+
+## 7. Summary
+
+LectureHub combines a React frontend, an Express/Socket.IO backend, local server storage, and Gemini-powered AI workflows. Its principal features are lecture joining, two-channel real-time chat with anonymous student Q&A, live polls, photo-based attendance with dated history, lecture recording summaries, and assignment review.
+
+The architecture separates real-time interactions from HTTP-based uploads and record management while retaining a prototype-oriented implementation. The components and interaction diagram document the **current functional design**, rather than implying a production-ready authentication, database, or deployment architecture.
