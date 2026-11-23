@@ -1,32 +1,44 @@
 # LectureHub
 
+LectureHub is a university lecture companion application that provides real-time communication between lecturers and students. It includes lecture chat, live polls, participant tracking, lecture recording uploads, AI-generated lecture summaries, and AI-powered assignment reviews.
+
 ## Table of Contents
 
 - [Features](#features)
+  - [Lecture sessions and communication](#lecture-sessions-and-communication)
+  - [Attendance management](#attendance-management)
+  - [AI-assisted learning and assignments](#ai-assisted-learning-and-assignments)
+  - [Platform and quality](#platform-and-quality)
 - [Requirements](#requirements)
 - [Installation](#installation)
-- [Running the application](#running-the-application)
-- [Installation on Windows](#installation-on-windows)
-- [Installation on Linux](#installation-on-linux)
-- [Accessing LectureHub from other devices](#accessing-lecturehub-from-other-devices)
-- [Automated testing](#automated-testing)
-- [Building the frontend](#building-the-frontend)
+  - [Windows 10 / 11](#windows-10--11)
+  - [Linux](#linux)
+- [Running LectureHub](#running-lecturehub)
+- [Accessing from other devices](#accessing-from-other-devices)
+- [Testing and verification](#testing-and-verification)
+- [Production build](#production-build)
+- [Technology stack and references](#technology-stack-and-references)
 - [Troubleshooting](#troubleshooting)
-- [Current prototype limitations](#current-prototype-limitations)
-- [Next production steps](#next-production-steps)
-- [Technologies](#technologies)
-
-
-LectureHub is a university lecture companion application that provides real-time communication between lecturers and students. It includes lecture chat, live polls, participant tracking, lecture recording uploads, AI-generated lecture summaries, and AI-powered assignment reviews.
+- [Prototype limitations](#prototype-limitations)
+- [Future improvements](#future-improvements)
 
 ## Features
+
+### Lecture sessions and communication
 
 - **Lecture rooms:** Separate rooms identified by a lecture code.
 - **Separate real-time chats:** A **Messages** channel for general discussion and a **Questions & Suggestions** channel for lecture-related questions and suggestions. Students can choose to post anonymously in Questions & Suggestions; general messages cannot be anonymous.
 - **Live polls:** Lecturers can create and close polls; students can vote and see results update in real time.
 - **Participant count:** Live updates showing the number of connected participants.
 - **Class roster sign-in:** Lecturers enter their name; students pick their name from the course roster (`server/data/students.json`).
+- **Bidirectional text support:** Handles Hebrew, English, and mixed-direction messages.
+
+### Attendance management
+
 - **Photo attendance:** Lecturers upload a photo of the lecture hall. Students tap their face on the photo and confirm to mark themselves present, in real time; each student sees only their own pin. Lecturers see every pin with the student's name, can remove pins, and can mark students present manually from the class list. Saving the day's attendance deletes the photo, which is only ever held in server memory. A date navigator and calendar open past saved days as a searchable, editable record with CSV export.
+
+### AI-assisted learning and assignments
+
 - **Lecture recordings:** Lecturers can upload audio or video recordings of their lectures.
 - **AI summaries:** Uploaded recordings are processed using the Google Gemini API to generate structured summaries, including:
   - Lecture overview
@@ -36,9 +48,13 @@ LectureHub is a university lecture companion application that provides real-time
   - Study points
 - **AI assignment reviews:** Lecturers can create assignments with an ID, title, description, and official instructions. Students can submit PDF, TXT, or Markdown files and receive a private AI review with an overview, strengths, weaknesses, and actionable tips.
 - **Shared assignment knowledge:** Each assignment has a persistent `<assignment-id>_notes.txt` file. After a successful review, Gemini extracts only general, non-identifying learning tips for future reviews. Individual submissions and reviews are stored separately and are not exposed to other students.
-- **Bidirectional text support:** Handles Hebrew, English, and mixed-direction messages.
+
+### Platform and quality
+
 - **Automated tests:** Node.js test runner covers text-direction helpers, HTTP routes, lecture joining, chat separation, anonymous Q&A, and poll behavior.
 - **Responsive interface:** Supports desktop and mobile browsers.
+
+---
 
 ## Requirements
 
@@ -54,6 +70,8 @@ To verify your installation:
 node --version
 npm --version
 ```
+
+---
 
 ## Installation
 
@@ -128,7 +146,199 @@ The `GEMINI_MODEL` value is optional. If you specify a model, make sure its ID i
 
 **Important:** Never commit your API key to GitHub or share your `.env` file. The repository's `.gitignore` excludes environment files.
 
-## Running the application
+### Windows 10 / 11
+
+These instructions are for Windows 10 and Windows 11 using PowerShell.
+
+#### 1. Install Node.js
+
+1. Download the Windows installer from [https://nodejs.org/](https://nodejs.org/).
+2. Run the installer.
+3. Keep the option to add Node.js to PATH enabled.
+4. Open a new PowerShell window.
+
+Verify the installation:
+
+```powershell
+node --version
+npm --version
+```
+
+#### 2. Open the project directory
+
+Navigate to the project directory:
+
+```powershell
+cd "C:\path\to\I2SE_Ex2"
+```
+
+Replace the path with the actual location of your project.
+
+#### 3. Install dependencies
+
+```powershell
+npm install
+npm install --prefix server
+npm install --prefix client
+```
+
+#### 4. Configure the API key
+
+Create the environment file:
+
+```powershell
+notepad server\.env
+```
+
+Add:
+
+```env
+GEMINI_API_KEY=your_api_key_here
+GEMINI_MODEL=gemini-3.8-flash
+PORT=4000
+```
+
+Save and close the file.
+
+#### 5. Start LectureHub
+
+From the project root:
+
+```powershell
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173).
+
+### Linux
+
+These instructions cover Fedora and Ubuntu/Debian-based distributions.
+
+#### Fedora
+
+##### 1. Install Node.js and npm
+
+One option is to use Fedora's package manager:
+
+```bash
+sudo dnf install nodejs npm
+```
+
+Check the installed versions:
+
+```bash
+node --version
+npm --version
+```
+
+Make sure your Node.js version satisfies the requirements listed above. If the distribution package is too old, install a newer supported version from [https://nodejs.org/](https://nodejs.org/).
+
+##### 2. Navigate to the project
+
+```bash
+cd /path/to/I2SE_Ex2
+```
+
+##### 3. Install dependencies
+
+```bash
+npm install
+npm install --prefix server
+npm install --prefix client
+```
+
+##### 4. Configure the API key
+
+Create the environment file:
+
+```bash
+nano server/.env
+```
+
+Add:
+
+```env
+GEMINI_API_KEY=your_api_key_here
+GEMINI_MODEL=gemini-3.8-flash
+PORT=4000
+```
+
+Save with `Ctrl+O`, press Enter, and exit with `Ctrl+X`.
+
+##### 5. Start LectureHub
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173).
+
+#### Ubuntu / Debian
+
+##### 1. Install Node.js and npm
+
+First, update the package list:
+
+```bash
+sudo apt update
+```
+
+Install Node.js and npm:
+
+```bash
+sudo apt install nodejs npm
+```
+
+Verify the versions:
+
+```bash
+node --version
+npm --version
+```
+
+If the installed Node.js version does not meet the project requirements, install a newer supported version from [https://nodejs.org/](https://nodejs.org/).
+
+##### 2. Navigate to the project
+
+```bash
+cd /path/to/I2SE_Ex2
+```
+
+##### 3. Install dependencies
+
+```bash
+npm install
+npm install --prefix server
+npm install --prefix client
+```
+
+##### 4. Configure the API key
+
+```bash
+nano server/.env
+```
+
+Add:
+
+```env
+GEMINI_API_KEY=your_api_key_here
+GEMINI_MODEL=gemini-3.8-flash
+PORT=4000
+```
+
+Save and exit.
+
+##### 5. Start LectureHub
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173).
+
+---
+
+## Running LectureHub
 
 From the project root, run:
 
@@ -189,197 +399,9 @@ npm run dev --prefix server
 npm run dev --prefix client
 ```
 
-## Installation on Windows
+---
 
-These instructions are for Windows 10 and Windows 11 using PowerShell.
-
-### 1. Install Node.js
-
-1. Download the Windows installer from [https://nodejs.org/](https://nodejs.org/).
-2. Run the installer.
-3. Keep the option to add Node.js to PATH enabled.
-4. Open a new PowerShell window.
-
-Verify the installation:
-
-```powershell
-node --version
-npm --version
-```
-
-### 2. Open the project directory
-
-Navigate to the project directory:
-
-```powershell
-cd "C:\path\to\I2SE_Ex2"
-```
-
-Replace the path with the actual location of your project.
-
-### 3. Install dependencies
-
-```powershell
-npm install
-npm install --prefix server
-npm install --prefix client
-```
-
-### 4. Configure the API key
-
-Create the environment file:
-
-```powershell
-notepad server\.env
-```
-
-Add:
-
-```env
-GEMINI_API_KEY=your_api_key_here
-GEMINI_MODEL=gemini-3.8-flash
-PORT=4000
-```
-
-Save and close the file.
-
-### 5. Start LectureHub
-
-From the project root:
-
-```powershell
-npm run dev
-```
-
-Open [http://localhost:5173](http://localhost:5173).
-
-## Installation on Linux
-
-These instructions cover Fedora and Ubuntu/Debian-based distributions.
-
-### Fedora
-
-#### 1. Install Node.js and npm
-
-One option is to use Fedora's package manager:
-
-```bash
-sudo dnf install nodejs npm
-```
-
-Check the installed versions:
-
-```bash
-node --version
-npm --version
-```
-
-Make sure your Node.js version satisfies the requirements listed above. If the distribution package is too old, install a newer supported version from [https://nodejs.org/](https://nodejs.org/).
-
-#### 2. Navigate to the project
-
-```bash
-cd /path/to/I2SE_Ex2
-```
-
-#### 3. Install dependencies
-
-```bash
-npm install
-npm install --prefix server
-npm install --prefix client
-```
-
-#### 4. Configure the API key
-
-Create the environment file:
-
-```bash
-nano server/.env
-```
-
-Add:
-
-```env
-GEMINI_API_KEY=your_api_key_here
-GEMINI_MODEL=gemini-3.8-flash
-PORT=4000
-```
-
-Save with `Ctrl+O`, press Enter, and exit with `Ctrl+X`.
-
-#### 5. Start LectureHub
-
-```bash
-npm run dev
-```
-
-Open [http://localhost:5173](http://localhost:5173).
-
-### Ubuntu / Debian
-
-#### 1. Install Node.js and npm
-
-First, update the package list:
-
-```bash
-sudo apt update
-```
-
-Install Node.js and npm:
-
-```bash
-sudo apt install nodejs npm
-```
-
-Verify the versions:
-
-```bash
-node --version
-npm --version
-```
-
-If the installed Node.js version does not meet the project requirements, install a newer supported version from [https://nodejs.org/](https://nodejs.org/).
-
-#### 2. Navigate to the project
-
-```bash
-cd /path/to/I2SE_Ex2
-```
-
-#### 3. Install dependencies
-
-```bash
-npm install
-npm install --prefix server
-npm install --prefix client
-```
-
-#### 4. Configure the API key
-
-```bash
-nano server/.env
-```
-
-Add:
-
-```env
-GEMINI_API_KEY=your_api_key_here
-GEMINI_MODEL=gemini-3.8-flash
-PORT=4000
-```
-
-Save and exit.
-
-#### 5. Start LectureHub
-
-```bash
-npm run dev
-```
-
-Open [http://localhost:5173](http://localhost:5173).
-
-## Accessing LectureHub from other devices
+## Accessing from other devices
 
 LectureHub can be accessed from other devices connected to the same local network, such as a phone or another computer.
 
@@ -441,7 +463,9 @@ New-NetFirewallRule -DisplayName "LectureHub Backend" -Direction Inbound -Protoc
 
 Only expose these ports on trusted networks. These firewall rules are intended for local development, not public deployment.
 
-## Automated testing
+---
+
+## Testing and verification
 
 From the project root, install dependencies and run the automated tests:
 
@@ -470,7 +494,9 @@ The test suite uses the built-in **Node.js test runner** (`node --test tests/*.t
 
 For test objectives, coverage gaps, and recommended next steps, see [`TESTING_STRATEGY.md`](TESTING_STRATEGY.md). Important remaining areas include full browser-based end-to-end tests, attendance history editing, assignment uploads and reviews, and Gemini error-handling tests with mocked external responses.
 
-## Building the frontend
+---
+
+## Production build
 
 To create a production build of the frontend:
 
@@ -491,6 +517,36 @@ npm start
 ```
 
 The production build must be served by a web server or hosting service configured to serve the frontend and route API and Socket.IO traffic to the backend.
+
+---
+
+## Technology stack and references
+
+| Component | Technology |
+|---|---|
+| Frontend | React 18 |
+| Build tool | Vite |
+| Backend | Node.js and Express |
+| Real-time communication | Socket.IO |
+| AI processing | Google Gemini API (`@google/genai`) |
+| File uploads | Multer |
+| Icons | Lucide React |
+| Testing | Node.js built-in test runner (`node --test`) |
+| Development process management | concurrently |
+| Saved attendance | Local JSON file |
+| Assignments and reviews | Local filesystem and JSON |
+
+Useful documentation:
+
+- [Node.js](https://nodejs.org/)
+- [npm](https://docs.npmjs.com/)
+- [React](https://react.dev/)
+- [Vite](https://vite.dev/)
+- [Express](https://expressjs.com/)
+- [Socket.IO](https://socket.io/docs/v4/)
+- [Google Gemini API](https://ai.google.dev/gemini-api/docs)
+
+---
 
 ## Troubleshooting
 
@@ -543,7 +599,9 @@ If the Gemini API returns HTTP `429` or `503`, the request may be affected by ra
 
 If port `4000` or `5173` is already being used by another process, stop that process or configure an available port. If you change the backend port, ensure the frontend is configured to connect to the new backend address.
 
-## Current prototype limitations
+---
+
+## Prototype limitations
 
 - **No authentication:** There is no university login or identity integration. Users select their own roles when joining.
 - **Insecure role verification:** Lecturer authorization currently relies on a client-provided role header. This is suitable only for a prototype and must be replaced with server-verified authentication before production.
@@ -557,7 +615,9 @@ If port `4000` or `5173` is already being used by another process, stop that pro
 - **Anonymous Q&A:** Anonymous questions and suggestions display as **Anonymous Student** to participants, but this is presentation-level anonymity, not a guarantee of anonymity from the server or its operators.
 - **Test coverage:** Automated tests cover selected utility, HTTP, and Socket.IO behavior; they do not yet exercise every UI workflow or live Gemini response.
 
-## Next production steps
+---
+
+## Future improvements
 
 1. Integrate university authentication and server-verified user roles.
 2. Persist lectures, messages, polls, votes, and recording metadata in a database such as PostgreSQL.
@@ -565,29 +625,3 @@ If port `4000` or `5173` is already being used by another process, stop that pro
 4. Add moderation, rate limiting, audit logs, and production deployment configuration.
 5. Define appropriate privacy and data-retention policies for lecture recordings and AI processing.
 6. Move saved attendance from the JSON file to a database, behind real lecturer authentication.
-
-## Technologies
-
-| Component | Technology |
-|---|---|
-| Frontend | React 18 |
-| Build tool | Vite |
-| Backend | Node.js and Express |
-| Real-time communication | Socket.IO |
-| AI processing | Google Gemini API (`@google/genai`) |
-| File uploads | Multer |
-| Icons | Lucide React |
-| Testing | Node.js built-in test runner (`node --test`) |
-| Development process management | concurrently |
-| Saved attendance | Local JSON file |
-| Assignments and reviews | Local filesystem and JSON |
-
-Useful documentation:
-
-- [Node.js](https://nodejs.org/)
-- [npm](https://docs.npmjs.com/)
-- [React](https://react.dev/)
-- [Vite](https://vite.dev/)
-- [Express](https://expressjs.com/)
-- [Socket.IO](https://socket.io/docs/v4/)
-- [Google Gemini API](https://ai.google.dev/gemini-api/docs)
