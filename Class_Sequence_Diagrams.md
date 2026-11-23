@@ -2,25 +2,22 @@
 
 ## 1. Introduction
 
-This document describes the low-level design of LectureHub through a class diagram and several sequence diagrams.
+This document describes the current low-level design of LectureHub using a logical class diagram and sequence diagrams. LectureHub is a React/Vite web application with a Node.js/Express HTTP API, Socket.IO real-time communication, and Google Gemini integration.
 
-The class diagram defines the main data entities, their attributes, operations, and relationships. The sequence diagrams describe how the system components cooperate to perform important operations.
+The diagrams cover:
 
-The diagrams cover the following functionality:
+- Joining a lecture using the course roster.
+- Separate **Questions & Suggestions** and **Messages** chat channels, including anonymous student Q&A.
+- Creating, voting in, and closing live polls.
+- Photo-based attendance, manual attendance management, and saved attendance history.
+- Uploading recordings and generating AI lecture summaries.
+- Creating assignments and obtaining AI-generated assignment reviews.
 
-- Joining a lecture.
-- Sending and receiving chat messages.
-- Creating and participating in polls.
-- Managing photo-based attendance.
-- Uploading lecture recordings and generating AI summaries.
-
-The diagrams represent the logical structure and behavior of the application. They do not imply that every entity is implemented as a separate JavaScript class.
+**Implementation note:** These are *logical domain classes*, not necessarily JavaScript `class` declarations. The current server uses ordinary objects, arrays, `Map` instances, Socket.IO socket data, HTTP handlers, and helper functions. Relationships indicate data ownership or association, not an implemented inheritance hierarchy.
 
 ## 2. Low-Level Class Diagram
 
-### 2.1 Main Domain Classes
-
-The following diagram describes the main entities managed by LectureHub and their relationships.
+### 2.1 Main Domain Entities
 
 ```mermaid
 classDiagram
@@ -28,73 +25,80 @@ classDiagram
         +String code
         +Message[] messages
         +Poll poll
-        +Participant[] participants
-        +AttendancePhoto attendancePhoto
-        +AttendanceRecord[] attendanceRecords
+        +Map votes
         +Recording[] recordings
-        +getSnapshot()
-        +addParticipant(participant)
-        +removeParticipant(participantId)
+        +AttendanceSession attendance
+        +getSnapshot(viewer)
+        +broadcastState()
     }
-
     class Participant {
-        +String id
-        +String name
-        +String role
         +String socketId
-        +Date joinedAt
-    }
-
-    class Student {
-        +String studentId
-        +String name
-    }
-
-    class Lecturer {
+        +String lectureCode
         +String name
         +String role
+        +String studentId
+        +String votedPollId
     }
-
+    class Student {
+        +String id
+        +String firstName
+        +String lastName
+        +String name
+        +String email
+    }
     class Message {
         +String id
-        +String senderId
-        +String senderName
+        +String author
+        +String role
         +String kind
+        +String chatChannel
+        +Boolean anonymous
         +String body
-        +Date timestamp
+        +String createdAt
     }
-
     class Poll {
         +String id
         +String question
-        +PollOption[] options
-        +Integer totalVotes
+        +String[] options
         +Boolean active
-        +create()
-        +vote(participantId, optionIndex)
+        +String createdAt
+        +vote(optionIndex)
         +close()
     }
-
-    class PollOption {
-        +String text
-        +Integer votes
+    class AttendanceSession {
+        +String sessionDate
+        +Boolean reopened
+        +Number historyVersion
+        +AttendancePhoto photo
+        +Map records
+        +save()
+        +reopen(date)
+        +closeReopenedDate()
     }
-
     class AttendancePhoto {
+        +String id
         +String filename
-        +String imagePath
-        +Date uploadedAt
+        +String mimeType
+        +Buffer data
+        +String uploadedAt
     }
-
     class AttendanceRecord {
         +String studentId
-        +String studentName
+        +String method
         +Number x
         +Number y
-        +String method
-        +Date timestamp
+        +String markedAt
+        +String markedBy
     }
-
+    class SavedAttendance {
+        +String date
+        +String savedAt
+        +SavedStudentStatus[] students
+    }
+    class SavedStudentStatus {
+        +String id
+        +String status
+    }
     class Recording {
         +String id
         +String filename
@@ -102,10 +106,11 @@ classDiagram
         +Number size
         +String status
         +String error
+        +String createdAt
+        +String completedAt
+        +String filePath
         +LectureSummary summary
-        +updateStatus(status)
     }
-
     class LectureSummary {
         +String overview
         +String[] keyPoints
@@ -113,96 +118,99 @@ classDiagram
         +Section[] sections
         +String[] studyPoints
     }
-
     class Definition {
         +String term
         +String definition
     }
-
     class Section {
         +String timestamp
         +String title
         +String summary
     }
-
     class StudentRoster {
         +Student[] students
-        +getStudents()
         +findStudent(studentId)
     }
+    class Assignment {
+        +String id
+        +String title
+        +String description
+        +String instructions
+        +Number submissionCount
+        +Number sharedNotesCount
+        +String lastSubmissionAt
+    }
+    class AssignmentSubmission {
+        +String id
+        +String assignmentId
+        +String studentId
+        +String filename
+        +String submittedAt
+        +AssignmentReview review
+    }
+    class AssignmentReview {
+        +Object review
+        +String[] sharedNotes
+    }
 
-    Participant <|-- Student
-    Participant <|-- Lecturer
-    Lecture "1" o-- "0..*" Participant : has
-    Lecture "1" o-- "0..*" Message : contains
-    Lecture "1" o-- "0..1" Poll : has
-    Poll "1" *-- "2..*" PollOption : contains
-    Lecture "1" o-- "0..1" AttendancePhoto : uses
-    Lecture "1" o-- "0..*" AttendanceRecord : tracks
-    Lecture "1" o-- "0..*" Recording : contains
-    Recording "1" *-- "0..1" LectureSummary : generates
-    LectureSummary "1" *-- "0..*" Definition : contains
-    LectureSummary "1" *-- "0..*" Section : contains
-    StudentRoster "1" o-- "0..*" Student : contains
-    Student "1" --> "0..*" AttendanceRecord : associated with
+    Lecture "1" o-- "0..*" Message : stores
+    Lecture "1" o-- "0..1" Poll : current poll
+    Lecture "1" *-- "1" AttendanceSession : current attendance
+    Lecture "1" o-- "0..*" Recording : recordings
+    Lecture "1" --> "0..*" Participant : connected sockets
+    Participant --> Student : roster identity when student
+    AttendanceSession "1" o-- "0..1" AttendancePhoto : current photo
+    AttendanceSession "1" o-- "0..*" AttendanceRecord : present students
+    SavedAttendance "1" *-- "0..*" SavedStudentStatus : snapshot
+    StudentRoster "1" o-- "0..*" Student : roster
+    Student "1" --> "0..*" AttendanceRecord : identified by studentId
+    Recording "1" o-- "0..1" LectureSummary : generated result
+    LectureSummary "1" *-- "0..*" Definition : definitions
+    LectureSummary "1" *-- "0..*" Section : sections
+    Assignment "1" o-- "0..*" AssignmentSubmission : submissions
+    AssignmentSubmission "1" *-- "1" AssignmentReview : private review
+    Student "1" --> "0..*" AssignmentSubmission : submits
+    Lecture "1" --> "0..*" Assignment : associated by lecture code
 ```
 
-### 2.2 Class Descriptions
+### 2.2 Entity Descriptions
 
-#### Lecture
+#### Lecture and Participant
 
-Represents an individual lecture session, identified by a unique lecture code.
+`Lecture` is the server-side session state identified by a lecture code. It holds the shared message collection, current poll, vote totals, recordings, and current attendance session. Connected participants are tracked separately through Socket.IO rooms, socket metadata, and a participants map. The `snapshot(code, viewer)` function builds a client-facing, role-aware view; `broadcastState(code)` sends each connected user their appropriate snapshot.
 
-It acts as the central container for lecture-related information, including connected participants, chat messages, polls, attendance information, and recordings.
+`Participant` is a logical representation of socket metadata. A student must select an identity from `StudentRoster`; a lecturer supplies a display name. Lecturer and student are **roles**, not implemented subclasses. The current role selection is not secure authentication.
 
-#### Participant
+#### Message and Chat Channels
 
-Represents a user connected to a lecture. A participant has an identifier, display name, role, and Socket.IO connection identifier.
+`Message` stores `id`, `author`, `role`, `kind`, `chatChannel`, `anonymous`, `body`, and `createdAt`. Two channels are supported:
 
-Students and lecturers are represented as specialized participant roles.
+- `qa`: questions and suggestions (`kind = question` or `suggestion`). Students may post anonymously; the public author becomes `Anonymous Student`.
+- `messages`: regular chat (`kind = message`). Anonymous posting is disabled.
 
-#### Student and Lecturer
+The backend stores both channels in one bounded message array (most recent 300 messages), then exposes separate `messages` and `questionMessages` arrays in lecture snapshots. Anonymous posting hides the student name in the public message; it is **not a guarantee of anonymity from the server or other infrastructure**.
 
-Represent the two types of users who can participate in a lecture.
+#### Poll
 
-- **Student:** Joins a lecture using a name selected from the course roster and can send messages, vote in polls, and mark attendance.
-- **Lecturer:** Can manage lecture activities, create and close polls, manage attendance, and upload recordings.
+The lecture has one current poll at a time, containing an ID, question, answer strings, active state, and creation time. Vote totals are kept separately in a `Map` indexed by option number. A student's `votedPollId` is stored on their socket to prevent a second vote from the same connection in the same poll; this is not durable identity-based vote enforcement across reconnections.
 
-#### Message
+#### AttendanceSession, AttendancePhoto, and AttendanceRecord
 
-Represents a message sent by a participant. It includes the sender's information, message category, content, and timestamp.
+The current `AttendanceSession` contains a session date, optional hall photograph, a map of present students, a reopened-date flag, and a history version. An attendance photo is held as an in-memory buffer. Student photo tags use normalized `x` and `y` coordinates between 0 and 1. Records can also be marked manually by a lecturer.
 
-The supported message categories are questions, suggestions, and regular messages.
+Students receive their own attendance record and general attendance information, while lecturers receive the full named record list. When attendance is saved, the server persists a date-specific snapshot of the roster's present/absent statuses to an attendance-history JSON file. Lecturers can browse history, edit saved records, reopen a past date, close a reopened date, and export CSV. This is an important exception to the otherwise mostly in-memory lecture state.
 
-#### Poll and PollOption
+#### Recording and LectureSummary
 
-A poll represents a question published by a lecturer. It contains multiple answer options and tracks the number of votes received by each option.
+A `Recording` holds upload metadata, status (`uploaded`, `processing`, `completed`, or `failed`), optional error, and structured AI summary. Its local `filePath` is internal and excluded from client snapshots. Successful processing deletes the local temporary recording; failed processing retains it when possible for retry. The lecture's in-memory recording history is capped at 20 entries.
 
-The poll also maintains its active or closed state.
+#### Assignment, AssignmentSubmission, and AssignmentReview
 
-#### AttendancePhoto and AttendanceRecord
-
-AttendancePhoto represents the lecture hall photograph uploaded by the lecturer.
-
-AttendanceRecord represents a student's attendance information, including the student's identifier, name, selected image coordinates, attendance method, and timestamp.
-
-The attendance method distinguishes between photo-based and manually entered attendance.
-
-#### Recording
-
-Represents an audio or video recording uploaded by a lecturer.
-
-It stores file metadata, processing status, error information, and the generated summary when processing succeeds.
-
-Possible processing statuses include uploaded, processing, completed, and failed.
-
-#### LectureSummary
-
-Represents the structured summary generated by the Gemini API. It contains an overview, key points, definitions, timestamped sections, and study points.
+Lecturers can create assignments with identifiers, titles, descriptions, and instructions. Assignment data is stored on disk under the server's assignment data directory. Students can upload supported assignment documents for Gemini-based review. The generated review is saved privately under that student's submission directory. Non-identifying shared learning notes are maintained separately and can inform subsequent reviews. A per-assignment queue serializes review updates to avoid concurrent modification conflicts.
 
 #### StudentRoster
 
-Represents the course roster loaded from the server's JSON data file. It provides the student information used during lecture joining and attendance management.
+`StudentRoster` is loaded from server-side JSON and supplies student IDs, names, and other roster details used for joining, attendance, and assignment submission validation.
 
 ---
 
@@ -210,56 +218,39 @@ Represents the course roster loaded from the server's JSON data file. It provide
 
 ### 3.1 Student Joins a Lecture
 
-This sequence describes how a student connects to a lecture using the lecture code and their selected name.
-
 ```mermaid
 sequenceDiagram
     actor Student
     participant UI as React Frontend
     participant Socket as Socket.IO Client
-    participant Server as Express / Socket.IO Server
+    participant Server as Socket.IO Server
     participant Roster as Student Roster
-    participant Lecture as Lecture State
+    participant State as Lecture State
 
-    Student->>UI: Enter name and lecture code
-    UI->>Socket: Connect to server
-    Socket->>Server: Establish connection
-
-    Student->>UI: Submit joining form
-    UI->>Socket: emit lecture:join
-    Socket->>Server: lecture:join(form)
-
-    Server->>Roster: Validate selected student
-    Roster-->>Server: Student information
-
-    alt Valid joining request
-        Server->>Lecture: Get or create lecture
-        Server->>Lecture: Add participant
-        Server->>Lecture: Update participant count
-        Server-->>Socket: Return lecture state
-        Socket-->>UI: Joining successful
-        UI-->>Student: Display lecture workspace
-        Server-->>Socket: Broadcast updated lecture state
-    else Invalid joining request
-        Server-->>Socket: Return error
+    Student->>UI: Select roster identity and enter lecture code
+    UI->>Socket: Connect
+    Socket->>Server: Socket.IO connection
+    UI->>Socket: emit lecture:join(code, name, role, studentId)
+    Socket->>Server: lecture:join
+    Server->>Server: Validate lecture code and role
+    Server->>Roster: Look up studentId
+    alt Valid student and code
+        Roster-->>Server: Student name and ID
+        Server->>Server: Leave previous room if needed
+        Server->>State: Get or create lecture
+        Server->>Server: Join room and set socket metadata
+        Server-->>Socket: ack(ok, name, state snapshot)
+        Server->>Socket: Broadcast role-aware lecture:state
+        Socket-->>UI: Render lecture workspace
+    else Invalid request
+        Server-->>Socket: ack(error)
         Socket-->>UI: Display validation error
-        UI-->>Student: Show error message
     end
 ```
 
-**Main steps:**
+The server normalizes and validates the lecture code, validates the selected roster identity, joins the Socket.IO room, and returns a lecture snapshot. The server creates the in-memory lecture state on demand; joining does not require a separately persisted lecture record.
 
-1. The student enters their name and lecture code.
-2. The frontend establishes a Socket.IO connection.
-3. The frontend emits the `lecture:join` event.
-4. The server validates the student's information against the roster.
-5. The server adds the participant to the corresponding lecture.
-6. The server returns the lecture state and updates the participant count.
-7. The frontend displays the lecture workspace.
-
-### 3.2 Sending a Chat Message
-
-This sequence describes how a participant sends a message and how the message becomes visible to other participants.
+### 3.2 Sending a Message or Anonymous Question
 
 ```mermaid
 sequenceDiagram
@@ -267,38 +258,36 @@ sequenceDiagram
     participant UI as React Frontend
     participant Socket as Socket.IO Client
     participant Server as Socket.IO Server
-    participant Lecture as Lecture State
-    actor Other as Other Participants
+    participant State as Lecture State
+    actor Peers as Lecture Participants
 
-    Sender->>UI: Enter message and select category
-    UI->>Socket: emit chat:send
-    Socket->>Server: chat:send(kind, body)
-
-    Server->>Lecture: Validate and store message
-    Lecture-->>Server: Message created
-
-    Server-->>Socket: Acknowledge message
-    Server-->>Other: Broadcast chat:new
-    Server-->>Sender: Broadcast chat:new
-
-    Socket-->>UI: Receive chat:new
-    UI-->>Sender: Display new message
-
-    Other->>Other: Display new message
+    Sender->>UI: Choose Questions & Suggestions or Messages
+    opt Questions & Suggestions channel
+        Sender->>UI: Choose question or suggestion
+        opt Student selects anonymous posting
+            Sender->>UI: Enable Send anonymously
+        end
+    end
+    Sender->>UI: Type and send content
+    UI->>Socket: emit chat:send(kind, body, chatChannel, anonymous)
+    Socket->>Server: chat:send
+    Server->>Server: Require joined lecture and nonempty body
+    alt Invalid request
+        Server-->>Socket: ack(error)
+    else Valid request
+        Server->>Server: Normalize channel and kind
+        Server->>Server: Allow anonymity only for student Q&A
+        Server->>State: Append message, retain latest 300
+        Server-->>Socket: ack(ok)
+        Server-->>Peers: Broadcast chat:new(message)
+        Server-->>Sender: Broadcast chat:new(message)
+        Note over UI,Peers: Clients route by chatChannel
+    end
 ```
 
-**Main steps:**
+The **Messages** channel always uses `kind = message` and `anonymous = false`. The **Questions & Suggestions** channel accepts `question` or `suggestion`; student anonymity is enforced server-side. Both channels are distributed via `chat:new`, while snapshots expose their messages separately.
 
-1. A participant writes a message and selects its category.
-2. The frontend emits the `chat:send` event.
-3. The server processes the message and associates it with the sender.
-4. The message is added to the lecture's message collection.
-5. The server broadcasts the `chat:new` event.
-6. All connected participants in the lecture receive the message and update their chat interfaces.
-
-### 3.3 Creating and Voting in a Poll
-
-This sequence describes how a lecturer creates a poll and how students submit their votes.
+### 3.3 Creating, Voting in, and Closing a Poll
 
 ```mermaid
 sequenceDiagram
@@ -307,53 +296,38 @@ sequenceDiagram
     participant UI as React Frontend
     participant Socket as Socket.IO Client
     participant Server as Socket.IO Server
-    participant Poll as Poll Data
+    participant Poll as Lecture Poll State
 
-    Lecturer->>UI: Enter poll question and options
-    UI->>Socket: emit poll:create
-    Socket->>Server: poll:create(question, options)
-
-    Server->>Poll: Create poll
-    Poll-->>Server: Poll created
-
-    Server-->>UI: Acknowledge creation
-    Server-->>Student: Broadcast updated lecture state
-    Server-->>Lecturer: Broadcast updated lecture state
-
-    Student->>UI: Select an answer
-    UI->>Socket: emit poll:vote
-    Socket->>Server: poll:vote(pollId, optionIndex)
-
-    Server->>Poll: Validate and record vote
-    Poll-->>Server: Updated vote count
-
-    Server-->>Student: Acknowledge vote
-    Server-->>Lecturer: Broadcast updated results
-    Server-->>Student: Broadcast updated results
-
+    Lecturer->>UI: Enter question and options
+    UI->>Socket: emit poll:create(question, options)
+    Socket->>Server: poll:create
+    Server->>Server: Require lecturer and validate input
+    Server->>Poll: Replace current poll, reset votes
+    Server-->>Socket: ack(ok)
+    Server-->>UI: Broadcast lecture:state
+    Student->>UI: Choose answer
+    UI->>Socket: emit poll:vote(pollId, optionIndex)
+    Socket->>Server: poll:vote
+    Server->>Server: Require student, active poll, valid option
+    Server->>Server: Check votedPollId on this socket
+    alt Eligible vote
+        Server->>Poll: Increment option count
+        Server->>Server: Set socket votedPollId
+        Server-->>Socket: ack(ok)
+        Server-->>UI: Broadcast updated lecture:state
+    else Duplicate or invalid vote
+        Server-->>Socket: ack(error)
+    end
     Lecturer->>UI: Close poll
     UI->>Socket: emit poll:close
     Socket->>Server: poll:close
-
-    Server->>Poll: Set active = false
-    Server-->>Student: Broadcast closed poll state
-    Server-->>Lecturer: Broadcast closed poll state
+    Server->>Poll: Set active to false
+    Server-->>UI: Broadcast updated lecture:state
 ```
 
-**Main steps:**
+Only lecturers can create or close polls, and only students can vote. The current implementation restricts repeat voting per socket connection for a given poll.
 
-1. The lecturer enters a question and its possible answers.
-2. The frontend emits `poll:create`.
-3. The server creates the poll and broadcasts the updated lecture state.
-4. Students receive the poll and select an answer.
-5. The frontend emits `poll:vote` with the poll identifier and selected option index.
-6. The server records the vote and updates the results.
-7. The updated results are distributed to participants.
-8. The lecturer can close the poll using `poll:close`.
-
-### 3.4 Marking Attendance Using a Lecture Hall Photograph
-
-This sequence describes the photo-based attendance workflow.
+### 3.4 Photo-Based and Manual Attendance
 
 ```mermaid
 sequenceDiagram
@@ -361,61 +335,86 @@ sequenceDiagram
     actor Student
     participant UI as React Frontend
     participant API as Express HTTP API
-    participant Attendance as Attendance Management
-    participant Storage as Temporary File Storage
+    participant Socket as Socket.IO Server
+    participant Attendance as Attendance Session
+
+    Lecturer->>UI: Select lecture hall photo
+    UI->>API: POST /api/lectures/{code}/attendance/photo
+    API->>API: Check lecturer role and validate upload
+    API->>Attendance: Replace current photo and clear photo pins
+    API->>Socket: broadcastState(code)
+    API-->>UI: HTTP 201
+    Student->>UI: Open hall photo
+    UI->>API: GET /api/lectures/{code}/attendance/photo/{photoId}
+    API-->>UI: Image bytes
+    Student->>UI: Select position on image
+    UI->>Socket: emit attendance:tag(photoId, x, y)
+    Socket->>Attendance: Validate student, photo, coordinates, duplicate
+    alt Valid first tag
+        Attendance->>Attendance: Store photo-based attendance record
+        Socket-->>UI: ack(ok)
+        Socket-->>UI: Broadcast role-aware lecture:state
+    else Invalid or duplicate
+        Socket-->>UI: ack(error)
+    end
+    opt Student removes own photo pin
+        UI->>Socket: emit attendance:untag
+        Socket->>Attendance: Remove student's photo tag
+    end
+    opt Lecturer marks or removes attendance manually
+        UI->>Socket: emit attendance:mark or attendance:remove
+        Socket->>Attendance: Update selected roster student's record
+        Socket-->>UI: Broadcast lecture:state
+    end
+```
+
+Students can place at most one attendance record for themselves, and may remove their own photo-based tag. Lecturer operations use `attendance:mark` and `attendance:remove`. Student snapshots do not disclose other students' named attendance records or positions.
+
+### 3.5 Saving, Reopening, and Exporting Attendance History
+
+```mermaid
+sequenceDiagram
+    actor Lecturer
+    participant UI as React Frontend
+    participant API as Express HTTP API
+    participant Current as Attendance Session
+    participant History as Attendance History JSON
     participant Socket as Socket.IO Server
 
-    Lecturer->>UI: Select lecture hall photograph
-    UI->>API: Upload photograph
-    API->>Storage: Save photograph
-    Storage-->>API: Photograph location
-    API->>Attendance: Associate photograph with lecture
-    Attendance-->>API: Upload successful
-    API-->>UI: Return upload result
-
-    Student->>UI: View attendance photograph
-    UI->>API: Request photograph
-    API->>Storage: Retrieve photograph
-    Storage-->>API: Photograph data
-    API-->>UI: Return photograph
-
-    Student->>UI: Select position and confirm
-    UI->>Attendance: Submit attendance information
-    Attendance->>Attendance: Validate request
-    Attendance->>Attendance: Check for existing record
-
-    alt No existing attendance record
-        Attendance->>Attendance: Create attendance record
-        Attendance-->>UI: Attendance confirmed
-        Attendance->>Socket: Notify lecture participants
-        Socket-->>UI: Update attendance information
-    else Attendance already exists
-        Attendance-->>UI: Reject duplicate record
-        UI-->>Student: Display attendance error
+    Lecturer->>UI: Save attendance
+    UI->>API: POST /api/lectures/{code}/attendance/save
+    API->>Current: Collect present IDs for session date
+    API->>History: Persist dated roster status snapshot
+    API->>Current: Clear photo and finalize session
+    API->>Socket: Broadcast updated lecture:state
+    API-->>UI: ok
+    Lecturer->>UI: Open attendance calendar
+    UI->>API: GET /api/lectures/{code}/attendance/history
+    API->>History: Read saved dates
+    API-->>UI: Dates and attendance totals
+    opt Lecturer reopens past date
+        UI->>API: POST /api/lectures/{code}/attendance/reopen
+        API->>API: Validate date and unsaved current work
+        API->>History: Load saved records
+        API->>Current: Set reopened date and records
+        API-->>UI: ok
+        Note over Lecturer,Current: Lecturer can adjust attendance
+        alt Save reopened session
+            UI->>API: POST /api/lectures/{code}/attendance/save
+            API->>History: Update saved date
+        else Close without saving
+            UI->>API: POST /api/lectures/{code}/attendance/close
+            API->>Current: Restore today's session
+        end
     end
-
-    Lecturer->>UI: View attendance overview
-    UI->>Attendance: Request attendance information
-    Attendance-->>UI: Return attendance records
-    UI-->>Lecturer: Display student names and pins
+    Lecturer->>UI: Export attendance
+    UI->>API: GET /api/lectures/{code}/attendance/export
+    API-->>UI: CSV of present and absent students
 ```
 
-**Main steps:**
+Attendance history is persisted in a server-side JSON file, unlike ordinary live chat and poll state. History APIs are lecturer-restricted by the application's prototype role checks. The server also supports viewing and editing an individual saved date.
 
-1. The lecturer uploads a photograph of the lecture hall.
-2. The server stores the photograph and associates it with the lecture.
-3. Students retrieve and view the photograph.
-4. Each student selects their approximate position and confirms attendance.
-5. The server checks whether an attendance record already exists for that student.
-6. If valid, the server creates an attendance record.
-7. Attendance information is updated and made available to the lecturer.
-8. The lecturer can view the attendance overview and make manual adjustments.
-
-The lecturer can also mark students present manually, remove attendance records, and export the attendance list as a CSV file.
-
-### 3.5 Uploading a Recording and Generating an AI Summary
-
-This sequence describes the recording upload and AI summarization workflow.
+### 3.6 Uploading a Recording and Generating an AI Summary
 
 ```mermaid
 sequenceDiagram
@@ -423,87 +422,104 @@ sequenceDiagram
     actor Student
     participant UI as React Frontend
     participant API as Express HTTP API
-    participant Upload as Multer Upload Handler
+    participant Upload as Multer
+    participant Temp as Temporary Disk Storage
     participant Processor as Recording Processor
-    participant Storage as Temporary File Storage
-    participant Gemini as Google Gemini API
+    participant Gemini as Gemini API
+    participant State as Lecture State
     participant Socket as Socket.IO Server
-    participant Lecture as Lecture State
 
-    Lecturer->>UI: Select audio/video recording
+    Lecturer->>UI: Select recording
     UI->>API: POST /api/lectures/{code}/recordings
-    API->>Upload: Validate and receive recording
-    Upload->>Storage: Save temporary file
-    Storage-->>Upload: File information
-
-    Upload-->>API: Upload completed
-    API->>Lecture: Create recording metadata
-    API-->>UI: Return HTTP 202 Accepted
-
-    API->>Processor: Start background processing
-    Processor->>Lecture: Set status = processing
-    Processor->>Socket: Broadcast recording status
-    Socket-->>Student: Update recording status
-    Socket-->>Lecturer: Update recording status
-
-    Processor->>Gemini: Upload recording for analysis
-    Gemini-->>Processor: File processing status
-
-    Processor->>Gemini: Request structured summary
-    Gemini-->>Processor: Generated summary
-
-    alt Processing successful
-        Processor->>Lecture: Store summary and completed status
-        Processor->>Storage: Delete temporary recording
-        Processor->>Socket: Broadcast completed status
-        Socket-->>Student: Update recording information
-        Socket-->>Lecturer: Update recording information
-        Student->>UI: Open generated summary
-        UI-->>Student: Display summary
-    else Processing failed
-        Processor->>Lecture: Store error and failed status
-        Processor->>Socket: Broadcast failed status
-        Socket-->>Lecturer: Display processing failure
-        Lecturer->>UI: Retry processing
-        UI->>API: Submit retry request
-        API->>Processor: Restart processing
+    API->>API: Check lecturer role and Gemini configuration
+    API->>Upload: Validate recording
+    Upload->>Temp: Store uploaded file
+    API->>State: Add recording with uploaded status
+    API->>Socket: Broadcast lecture:state
+    API-->>UI: HTTP 202 Accepted
+    API->>Processor: processRecording(code, recording)
+    Processor->>State: Set processing status
+    Processor->>Socket: Broadcast lecture:state
+    Processor->>Gemini: Upload file and request structured summary
+    Gemini-->>Processor: Processing and summary response
+    alt Success
+        Processor->>State: Store summary and completed status
+        Processor->>Temp: Delete local recording
+        Processor->>Socket: Broadcast lecture:state
+        Student->>UI: Open completed summary
+        UI-->>Student: Display generated summary
+    else Failure
+        Processor->>State: Store failed status and error
+        Note over Processor,Temp: Retain local file for retry when available
+        Processor->>Socket: Broadcast lecture:state
+        opt Lecturer retries failed recording
+            Lecturer->>UI: Retry
+            UI->>API: POST /api/lectures/{code}/recordings/{recordingId}/retry
+            API->>API: Validate retry and original file
+            API-->>UI: HTTP 202 Accepted
+            API->>Processor: Restart processing
+        end
     end
 ```
 
-**Main steps:**
+The upload endpoint responds before AI processing completes. The server broadcasts status changes using `lecture:state`. Successful recordings have their temporary local files removed; failed recordings can be retried if their original file is still present.
 
-1. The lecturer selects an audio or video recording.
-2. The frontend uploads the file using the HTTP API.
-3. Multer receives and temporarily stores the uploaded file.
-4. The server creates recording metadata and returns an HTTP 202 response.
-5. The recording processor begins processing in the background.
-6. The backend uploads the recording to the Gemini API.
-7. Gemini processes the recording and generates a structured summary.
-8. The backend stores the summary and updates the recording status.
-9. The server broadcasts the updated status to connected participants.
-10. Students and lecturers can access the completed summary.
-11. If processing fails, the failure is recorded and the lecturer can retry when the original file remains available.
+### 3.7 Creating an Assignment and Requesting AI Review
+
+```mermaid
+sequenceDiagram
+    actor Lecturer
+    actor Student
+    participant UI as React Frontend
+    participant API as Express HTTP API
+    participant Files as Assignment Disk Storage
+    participant Queue as Per-Assignment Queue
+    participant Gemini as Gemini API
+
+    Lecturer->>UI: Enter assignment ID, title, and instructions
+    UI->>API: POST /api/lectures/{code}/assignments
+    API->>API: Check lecturer role and validate assignment
+    API->>Files: Persist assignment metadata and instructions
+    API-->>UI: Assignment created
+    Student->>UI: Open assignment and choose document
+    UI->>API: POST /api/lectures/{code}/assignments/{id}/submissions
+    API->>API: Validate student, file, assignment, Gemini configuration
+    API->>Queue: Acquire assignment-specific review lock
+    Queue->>Files: Read instructions and shared learning notes
+    Queue->>Gemini: Analyze submission against instructions
+    Gemini-->>Queue: Private review and suggested shared notes
+    alt Review succeeds
+        Queue->>Files: Save private student review
+        Queue->>Queue: Filter identifying information from shared notes
+        Queue->>Files: Append safe shared notes and update counts
+        Queue-->>API: Review result
+        API-->>UI: Return review and submission ID
+        UI-->>Student: Display AI feedback
+    else Review fails
+        Queue-->>API: Error
+        API-->>UI: HTTP error response
+    end
+    API->>API: Remove temporary uploaded submission file
+```
+
+Assignments and private reviews are stored on disk. The AI review uses assignment instructions as the authoritative evaluation criteria; shared notes are supplementary. The server serializes reviews per assignment to keep the shared notes and submission counters consistent.
 
 ---
 
 ## 4. Design Considerations and Limitations
 
-The diagrams describe the logical design of the current LectureHub prototype.
-
-The following implementation details should be considered:
-
-- **In-memory data:** Lecture information, participants, messages, polls, votes, and attendance records are maintained in server memory. They are not persisted in a database.
-- **Temporary media storage:** Uploaded recordings and attendance photographs use temporary server storage.
-- **Prototype authentication:** Student and lecturer roles are not protected by a full authentication system. The current role checks should not be considered secure authorization.
-- **Attendance verification:** Photo-based attendance records a student-selected position on the lecture hall photograph. It does not independently verify the student's identity or physical presence.
-- **AI dependency:** Recording summarization depends on the availability of the external Gemini API.
-
-The diagrams therefore represent the current application's logical behavior while acknowledging its prototype-level implementation.
+- **Hybrid storage:** Live lectures, messages, polls, vote totals, recordings metadata, and current attendance sessions are primarily in memory. Attendance history and assignment data are persisted to server-side files. Restarting the server can lose live state.
+- **Two chat channels:** Q&A and regular messages are distinct in the client and snapshots but share a bounded backend message collection. Anonymous Q&A changes the displayed author; it does not provide strong cryptographic anonymity.
+- **Prototype authentication:** Lecturer/student permissions rely on the current prototype identity and role mechanisms rather than a full authenticated account system. Role checks alone do not establish secure authorization.
+- **Vote enforcement:** Duplicate votes are blocked using per-socket `votedPollId`; reconnecting may bypass this restriction.
+- **Attendance accuracy:** Students self-select positions on a photograph. The app does not independently verify physical presence or identity. Attendance history is persisted, but this does not make the attendance process tamper-proof.
+- **Privacy:** Student attendance views are restricted; lecturer views contain named records. Assignment reviews are stored by student ID. Public anonymous questions should not be interpreted as anonymous to backend operators.
+- **Media lifecycle:** Attendance photos are stored as in-memory buffers. Recordings and assignment uploads use temporary disk files. Successfully processed recordings are deleted locally, while failed recording files may remain for retry.
+- **AI dependency:** Recording summaries and assignment reviews require configured access to Gemini and can fail due to external service errors or processing limits.
+- **Automated testing:** The project currently has 12 passing automated tests, including tests for chat separation, anonymous Q&A, lecture joining, poll behavior, text direction, and selected HTTP endpoints. A successful frontend production build has also been reported. These checks do not cover every workflow end-to-end.
 
 ## 5. Summary
 
-The class diagram defines the main data entities and their relationships, including lectures, participants, messages, polls, attendance records, recordings, and AI-generated summaries.
+The updated logical class diagram models LectureHub's current entities, including channel-aware messages, anonymous Q&A, poll voting, photo attendance, persistent attendance history, recordings, and AI-reviewed assignments.
 
-The sequence diagrams illustrate the interactions between users, the React frontend, the Express and Socket.IO backend, temporary file storage, and the Gemini API.
-
-Together, these diagrams provide a low-level view of LectureHub's structure and the execution of its main workflows.
+The sequence diagrams describe seven key workflows across the React frontend, Socket.IO server, Express HTTP API, file storage, and Gemini API. Together, they document the present prototype's low-level design without implying that logical entities are implemented as separate JavaScript classes or that prototype-level authorization guarantees production-grade security.
