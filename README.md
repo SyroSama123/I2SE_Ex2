@@ -510,7 +510,7 @@ The test suite uses the built-in **Node.js test runner** (`node --test tests/*.t
 
 **Verified baseline (November 23, 2026):** 12 tests passed, 0 failed; the Vite production build also succeeded. These results describe the tested version of the project, not a guarantee that every feature is covered.
 
-For test objectives, coverage gaps, and recommended next steps, see [`TESTING_STRATEGY.md`](TESTING_STRATEGY.md). Important remaining areas include full browser-based end-to-end tests, attendance history editing, assignment uploads and reviews, and Gemini error-handling tests with mocked external responses.
+For test objectives, coverage gaps, and recommended next steps, see [Testing Strategy](Testing_Strategy.md). Important remaining areas include full browser-based end-to-end tests, attendance history editing, assignment uploads and reviews, and Gemini error-handling tests with mocked external responses.
 
 ---
 
