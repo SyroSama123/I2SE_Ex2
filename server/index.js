@@ -295,16 +295,160 @@ function normalizeAssignmentReview(data) {
   };
 }
 
-async function generateAssignmentReview({ assignment, notes, filePath, mimeType }) {
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+async function generateAssignmentReview({
+  assignment,
+  notes,
+  filePath,
+  mimeType,
+}) {
+  const ai = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+  });
+
+  const MAX_INLINE_SIZE = 10 * 1024 * 1024;
+  const UPLOAD_RETRY_DELAYS = [1000, 2000, 4000];
+
   let uploadedFile;
+  let submissionPart;
 
   try {
-    uploadedFile = await ai.files.upload({
-      file: filePath,
-      config: { mimeType },
-    });
-    const readyFile = await waitForGeminiFile(ai, uploadedFile);
+    const fileStats = await fs.promises.stat(filePath);
+    const extension = path.extname(filePath).toLowerCase();
+
+    if (fileStats.size === 0) {
+      throw new Error("The submitted assignment file is empty.");
+    }
+
+    // Normalize MIME types using the file extension.
+    const normalizedMimeType =
+      extension === ".pdf"
+        ? "application/pdf"
+        : extension === ".txt"
+          ? "text/plain"
+          : extension === ".md"
+            ? "text/markdown"
+            : mimeType;
+
+    // Process small text files directly.
+    if (
+      fileStats.size <= MAX_INLINE_SIZE &&
+      (extension === ".txt" || extension === ".md")
+    ) {
+      console.log(
+        "[Assignment review] Processing submission directly as text."
+      );
+
+      const text = await fs.promises.readFile(filePath, "utf8");
+
+      if (!text.trim()) {
+        throw new Error("The submitted assignment contains no text.");
+      }
+
+      submissionPart = {
+        text: `STUDENT SUBMISSION:\n\n${text}`,
+      };
+    }
+
+    // Process small PDFs inline, bypassing the Gemini Files API.
+    else if (
+      fileStats.size <= MAX_INLINE_SIZE &&
+      normalizedMimeType === "application/pdf"
+    ) {
+      console.log(
+        "[Assignment review] Processing PDF using inline data."
+      );
+
+      const buffer = await fs.promises.readFile(filePath);
+
+      submissionPart = {
+        inlineData: {
+          mimeType: "application/pdf",
+          data: buffer.toString("base64"),
+        },
+      };
+    }
+
+    // Use the Gemini Files API for larger submissions.
+    else {
+      let lastError;
+
+      for (
+        let attempt = 0;
+        attempt <= UPLOAD_RETRY_DELAYS.length;
+        attempt++
+      ) {
+        try {
+          console.log(
+            `[Assignment review] Gemini upload attempt ${
+              attempt + 1
+            }/${UPLOAD_RETRY_DELAYS.length + 1}`
+          );
+
+          uploadedFile = await ai.files.upload({
+            file: filePath,
+            config: {
+              mimeType: normalizedMimeType,
+            },
+          });
+
+          if (!uploadedFile?.name) {
+            throw new Error(
+              "Gemini returned an incomplete upload response."
+            );
+          }
+
+          break;
+        } catch (error) {
+          lastError = error;
+
+          const retryable =
+            isRetryableGeminiError(error) ||
+            error instanceof SyntaxError ||
+            error instanceof TypeError ||
+            /unexpected end of json|incomplete upload response|fetch failed|network|timeout|ECONNRESET|ETIMEDOUT/i.test(
+              error.message || ""
+            );
+
+          if (
+            !retryable ||
+            attempt === UPLOAD_RETRY_DELAYS.length
+          ) {
+            throw error;
+          }
+
+          const delay = UPLOAD_RETRY_DELAYS[attempt];
+
+          console.warn(
+            `[Assignment review] Upload failed: ${error.message}`
+          );
+
+          console.warn(
+            `[Assignment review] Retrying in ${delay / 1000} seconds.`
+          );
+
+          await sleep(delay);
+        }
+      }
+
+      if (!uploadedFile?.name) {
+        throw lastError || new Error("Gemini file upload failed.");
+      }
+
+      const readyFile = await waitForGeminiFile(ai, uploadedFile);
+
+      if (!readyFile?.uri) {
+        throw new Error(
+          "Gemini did not return a valid file URI."
+        );
+      }
+
+      submissionPart = {
+        fileData: {
+          fileUri: readyFile.uri,
+          mimeType: readyFile.mimeType || normalizedMimeType,
+        },
+      };
+    }
 
     const prompt = `
 You are a careful university teaching assistant reviewing a student's assignment.
@@ -326,12 +470,19 @@ Review the attached student's submission against the official instructions. Retu
 The shared notes are supplementary tips only. They are not official requirements and must never override the assignment instructions. Do not assume an observation is a recurring pattern unless the evidence actually supports that conclusion.
 
 Return ONLY valid JSON with this exact structure:
+
 {
   "review": {
     "overview": "A concise overall assessment of this submission.",
-    "strengths": ["A specific strength, with a brief explanation."],
-    "weaknesses": ["A specific issue, omission, or area that needs improvement."],
-    "tips": ["A concrete action the student can take to improve the work."]
+    "strengths": [
+      "A specific strength, with a brief explanation."
+    ],
+    "weaknesses": [
+      "A specific issue, omission, or area that needs improvement."
+    ],
+    "tips": [
+      "A concrete action the student can take to improve the work."
+    ]
   },
   "sharedNotes": [
     "A concise, reusable, non-identifying tip that could help future students."
@@ -350,25 +501,57 @@ Requirements:
 `;
 
     const response = await generateWithFallback(ai, {
-      contents: [{
-        role: "user",
-        parts: [
-          { text: prompt },
-          { fileData: { fileUri: readyFile.uri, mimeType: readyFile.mimeType } },
-        ],
-      }],
-      config: { responseMimeType: "application/json" },
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: prompt },
+            submissionPart,
+          ],
+        },
+      ],
+      config: {
+        responseMimeType: "application/json",
+      },
     });
 
     const responseText = response.text?.trim();
-    if (!responseText) throw new Error("Gemini returned an empty assignment review.");
-    return normalizeAssignmentReview(JSON.parse(responseText));
+
+    if (!responseText) {
+      throw new Error(
+        "Gemini returned an empty assignment review."
+      );
+    }
+
+    let parsedResponse;
+
+    try {
+      parsedResponse = JSON.parse(responseText);
+    } catch (error) {
+      console.error(
+        "[Assignment review] Invalid Gemini JSON response:",
+        error.message
+      );
+
+      throw new Error(
+        "Gemini returned an incomplete or invalid review. Please try again."
+      );
+    }
+
+    return normalizeAssignmentReview(parsedResponse);
   } finally {
+    // Delete temporary files uploaded to Gemini.
+    // Inline submissions do not create remote files.
     if (uploadedFile?.name) {
       try {
-        await ai.files.delete({ name: uploadedFile.name });
+        await ai.files.delete({
+          name: uploadedFile.name,
+        });
       } catch (error) {
-        console.error("Could not delete Gemini assignment file:", error.message);
+        console.error(
+          "Could not delete Gemini assignment file:",
+          error.message
+        );
       }
     }
   }
