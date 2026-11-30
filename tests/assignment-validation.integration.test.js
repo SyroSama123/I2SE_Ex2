@@ -1,0 +1,22 @@
+import test,{before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const roster=require('../server/data/students.json');
+const {httpServer}=await import('../server/index.js');
+// Fake key enables validation middleware; every request below stops before AI generation.
+process.env.GEMINI_API_KEY='test-only-not-a-real-key';
+let base;
+const teacher={'x-user-role':'Lecturer'};
+const student=id=>({'x-user-role':'Student','x-student-id':id});
+before(async()=>{await new Promise((ok,fail)=>{httpServer.once('error',fail);httpServer.listen(0,'127.0.0.1',ok)});base=`http://127.0.0.1:${httpServer.address().port}`});
+after(async()=>{await new Promise(ok=>httpServer.close(ok))});
+async function assignment(t){const code=`T-${randomUUID().slice(0,18).toUpperCase()}`;const dir=new URL(`../server/data/assignments/${code}/`,import.meta.url);t.after(()=>fs.rm(dir,{recursive:true,force:true}));const url=`${base}/api/lectures/${code}/assignments`;const response=await fetch(url,{method:'POST',headers:{...teacher,'content-type':'application/json'},body:JSON.stringify({id:'ex1',title:'Fixture',instructions:'Write code'})});assert.equal(response.status,201);return {url:`${url}/ex1`,dir:new URL('ex1/',dir)};}
+function form(data,name='main.c',field='submission'){const f=new FormData();f.append(field,new Blob([data]),name);return f;}
+test('saved review history is scoped to the supplied roster identity and capped at ten',async t=>{const {url,dir}=await assignment(t);const own=new URL(`submissions/${roster[0].id}/`,dir);await fs.mkdir(own,{recursive:true});for(let i=1;i<=12;i++){await fs.writeFile(new URL(`${i}.json`,own),JSON.stringify({id:String(i),studentId:roster[0].id,filename:'main.c',submittedAt:`2000-01-${String(i).padStart(2,'0')}T00:00:00Z`,review:{overview:'Fixture'}}));}const response=await fetch(`${url}/my-reviews`,{headers:student(roster[0].id)});assert.equal(response.status,200);const {reviews}=await response.json();assert.deepEqual(reviews.map(r=>r.id),Array.from({length:10},(_,i)=>String(12-i)));assert.equal('studentId' in reviews[0],false);assert.deepEqual(await (await fetch(`${url}/my-reviews`,{headers:student(roster[1].id)})).json(),{reviews:[]});for(const headers of [teacher,student('unknown'),{}])assert.equal((await fetch(`${url}/my-reviews`,{headers})).status,403);assert.equal((await fetch(`${url}/notes`,{headers:student(roster[0].id)})).status,403);});
+test('submission route rejects missing files, wrong fields and unauthorized identities',async t=>{const {url}=await assignment(t);const submit=(headers,body)=>fetch(`${url}/submissions`,{method:'POST',headers,body});assert.equal((await submit(student(roster[0].id),new FormData())).status,400);assert.equal((await submit(student(roster[0].id),form('code','main.c','wrong'))).status,400);assert.equal((await submit(teacher,form('code'))).status,403);assert.equal((await submit(student('unknown'),form('code'))).status,403);});
+test('submission route rejects nonexistent assignment before contacting Gemini',async t=>{const {url}=await assignment(t);const response=await fetch(`${url.replace(/ex1$/,'missing')}/submissions`,{method:'POST',headers:student(roster[0].id),body:form('int x;')});assert.equal(response.status,404);});
+test('recording endpoints reject unsupported formats, missing files and unknown retry IDs',async()=>{const url=`${base}/api/lectures/T-RECORDING/recordings`;const post=(body,headers=teacher)=>fetch(url,{method:'POST',headers,body});assert.equal((await post(new FormData())).status,400);assert.equal((await post(form('text','main.c','recording'))).status,400);assert.equal((await post(new FormData(),student(roster[0].id))).status,403);assert.equal((await fetch(`${url}/missing/retry`,{method:'POST',headers:teacher})).status,404);});
+test('AI endpoints return 503 when API key is not configured',async t=>{const {url}=await assignment(t);const previous=process.env.GEMINI_API_KEY;delete process.env.GEMINI_API_KEY;try{assert.equal((await fetch(`${url}/submissions`,{method:'POST',headers:student(roster[0].id),body:form('code')})).status,503);assert.equal((await fetch(`${base}/api/lectures/T-RECORDING/recordings`,{method:'POST',headers:teacher,body:new FormData()})).status,503);}finally{process.env.GEMINI_API_KEY=previous;}});
