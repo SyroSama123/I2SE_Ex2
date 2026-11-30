@@ -4,7 +4,7 @@ LectureHub is a university lecture companion application that provides real-time
 
 ## Demo
 
-<video src="LectureHub_Demo.mp4" controls width="720"></video>
+[Watch LectureHub Demo](LectureHub_Demo.mp4)
 
 ## Table of Contents
 
