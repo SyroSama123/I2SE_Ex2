@@ -2,6 +2,10 @@
 
 LectureHub is a university lecture companion application that provides real-time communication between lecturers and students. It includes lecture chat, live polls, participant tracking, lecture recording uploads, AI-generated lecture summaries, and AI-powered assignment reviews.
 
+## Demo
+
+<video src="LectureHub_Demo.mp4" controls width="720"></video>
+
 ## Table of Contents
 
 - [Project documentation](#project-documentation)
