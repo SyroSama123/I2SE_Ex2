@@ -37,8 +37,8 @@ The application is accessible through modern desktop and mobile web browsers wit
 
 - Allow lecturers to create polls containing a question and multiple answer options.
 - Display active polls to students in the same lecture.
-- Allow students to vote and view updated results.
-- Prevent repeated votes by the same participating student in a poll under the prototype's identity model.
+- Allow students to vote; show results to lecturers throughout voting and to students after voting or poll closure.
+- Prevent repeated votes from the same socket connection in a poll.
 - Allow lecturers to close polls and prevent additional voting.
 - Synchronize poll changes across connected clients.
 
@@ -70,14 +70,20 @@ The application is accessible through modern desktop and mobile web browsers wit
 
 ### 2.6 Assignment Management and AI Review
 
-- Provide lecturer-facing functionality for managing lecture assignments.
-- Allow students to access available assignments and submit work through the application.
+- Allow lecturers to create, list, download shared notes for, and permanently delete lecture assignments after confirmation; reject deletion while a review is queued or running.
+- Allow students to access available assignments and submit PDFs, readable text/source files, or ZIP projects through the application.
 - Provide an AI-assisted review workflow for submitted assignments using Gemini.
 - Present generated feedback to the relevant users.
 - Support access to available submission and review history within the implemented assignment workflow.
 - Validate relevant requests, lecture identifiers, and uploaded content.
 
-**Limitation:** AI review is assistance rather than a guaranteed correct grade or a substitute for lecturer evaluation.
+PDFs up to 10 MiB are sent inline; larger PDFs use the Gemini Files API with upload retries. Other standalone files are decoded as text regardless of source extension; ZIP files are converted to a JSON manifest of paths/statuses and readable file contents by `server/assignment-content.js` using `yauzl`. Gemini is instructed to consider architecture and cross-file relationships, cite paths where useful, and not claim to execute code or inspect excluded files.
+
+Uploads are limited to 25 MiB; standalone readable text and combined ZIP text to 1 MiB (UTF-8 byte count); ZIP archives to 100 MiB declared expanded size and 3,000 entries. Text must be valid UTF-8 or BOM-marked UTF-16 without disallowed control characters. ZIP entries are read without extracting to disk; unsafe or duplicate paths are rejected, and symlinks, selected dependency/metadata directories, `.env` variants and selected key-file extensions are excluded. Entries with binary content or unsupported encoding are listed but not sent as content. Encrypted entries that would otherwise be read are rejected; excluded entries and directory entries are skipped before that check. These checks are not comprehensive binary or secret detection.
+
+Lecturers can confirm permanent deletion of an assignment through `DELETE /api/lectures/:code/assignments/:assignmentId`. The backend checks the lecturer role and assignment ID, rejects deletion with HTTP 409 when the assignment queue is occupied, and removes the assignment directory including saved reviews and shared notes. A queued submission rechecks the assignment creation timestamp before review.
+
+**Limitation:** AI review is assistance rather than a guaranteed correct grade or a substitute for lecturer evaluation. Assignment review privacy refers to the intended student-specific workflow, not secure authentication or protection against impersonation. Shared notes are intended to omit identifying information, but AI output and filtering do not guarantee this.
 
 ### 2.7 Language and User Experience
 
@@ -98,6 +104,7 @@ The current implementation uses the following technologies and architectural ele
 | Real-time communication | Socket.IO | Lecture joining, chat, polls, participant and state updates |
 | AI integration | Google Gemini API via Google GenAI SDK | Lecture summarization and assignment review |
 | File uploads | Multer | Receiving supported uploaded files |
+| ZIP processing | yauzl | Reading archive entries without extracting files to disk |
 | Data exchange | HTTP, JSON, Socket.IO events | Client-server communication |
 | Storage | Server memory and implementation-specific local files/data | Lecture state, roster, attendance history, and assignment-related records as supported |
 | Testing | Node.js built-in test runner | Automated unit and integration tests |
@@ -116,7 +123,7 @@ The web interface includes:
 - A photo-based attendance interface and lecturer attendance management tools.
 - Attendance history and CSV export where available to lecturers.
 - Recording upload, processing-status, and summary interfaces.
-- Assignment creation, submission, and AI review interfaces.
+- Assignment creation, deletion, submission, and AI review interfaces.
 - Support for Hebrew, English, and mixed-direction text.
 - Logout and session exit controls suitable for desktop and mobile layouts.
 
@@ -180,7 +187,7 @@ The following criteria describe observable behaviors used to evaluate the implem
 ### Polls
 
 - Lecturers can create and close polls.
-- Students can submit valid votes and view results.
+- Students can submit valid votes and view results after voting or poll closure; lecturers can view live results throughout.
 - Duplicate votes and unauthorized poll operations are rejected under the implemented rules.
 
 ### Attendance
@@ -195,7 +202,8 @@ The following criteria describe observable behaviors used to evaluate the implem
 - Lecturers can upload supported recordings and observe processing status.
 - Successfully processed recordings produce summaries accessible through the application.
 - Assignment workflows allow lecturers to manage assignments and students to submit work.
-- Supported assignment submissions can receive AI-generated review feedback.
+- Supported PDF, text/source, and ZIP submissions can receive AI-generated review feedback.
+- Confirmed lecturer deletion removes assignment data and rejects deletion while the assignment queue is occupied.
 - Failed AI requests are surfaced as errors rather than silently reported as successful.
 
 ### Quality and execution
@@ -205,7 +213,7 @@ The following criteria describe observable behaviors used to evaluate the implem
 - The automated test suite passes on the tested project version.
 - The interface is usable on representative desktop and mobile browsers.
 
-**Verified baseline (November 23, 2026):** The project was reported to pass **12 automated tests with 0 failures**, and the Vite production build completed successfully. This validates the tested behaviors and build, not every manual, AI-dependent, or browser-specific acceptance criterion.
+**Verified baseline (November 30, 2026):** The local `npm test` execution passed all 49 tests across nine files, with 0 failures, 0 skipped, and 0 cancelled (1061.417702 ms). A previous frontend build succeeded; the latest build was not reverified. Successful AI generation, concurrent review/deletion protection, and browser-based workflows remain unverified by this suite.
 
 ## 9. Scope Summary
 

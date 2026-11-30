@@ -11,7 +11,7 @@ The diagrams cover:
 - Creating, voting in, and closing live polls.
 - Photo-based attendance, manual attendance management, and saved attendance history.
 - Uploading recordings and generating AI lecture summaries.
-- Creating assignments and obtaining AI-generated assignment reviews.
+- Creating and deleting assignments and obtaining AI-generated reviews of documents, source files, and ZIP projects.
 
 **Implementation note:** These are *logical domain classes*, not necessarily JavaScript `class` declarations. The current server uses ordinary objects, arrays, `Map` instances, Socket.IO socket data, HTTP handlers, and helper functions. Relationships indicate data ownership or association, not an implemented inheritance hierarchy.
 
@@ -136,6 +136,7 @@ classDiagram
         +String title
         +String description
         +String instructions
+        +String createdAt
         +Number submissionCount
         +Number sharedNotesCount
         +String lastSubmissionAt
@@ -192,7 +193,7 @@ The backend stores both channels in one bounded message array (most recent 300 m
 
 #### Poll
 
-The lecture has one current poll at a time, containing an ID, question, answer strings, active state, and creation time. Vote totals are kept separately in a `Map` indexed by option number. A student's `votedPollId` is stored on their socket to prevent a second vote from the same connection in the same poll; this is not durable identity-based vote enforcement across reconnections.
+The lecture has one current poll at a time, containing an ID, question, answer strings, active state, and creation time. Vote totals are kept separately in a `Map` indexed by option number. A student's `votedPollId` is stored on their socket to prevent a second vote from the same connection in the same poll; this is not durable identity-based vote enforcement across reconnections. The frontend displays results to lecturers throughout voting and to students after voting or poll closure; this is a presentation rule, not a guarantee that vote totals are withheld from client payloads.
 
 #### AttendanceSession, AttendancePhoto, and AttendanceRecord
 
@@ -206,7 +207,13 @@ A `Recording` holds upload metadata, status (`uploaded`, `processing`, `complete
 
 #### Assignment, AssignmentSubmission, and AssignmentReview
 
-Lecturers can create assignments with identifiers, titles, descriptions, and instructions. Assignment data is stored on disk under the server's assignment data directory. Students can upload supported assignment documents for Gemini-based review. The generated review is saved privately under that student's submission directory. Non-identifying shared learning notes are maintained separately and can inform subsequent reviews. A per-assignment queue serializes review updates to avoid concurrent modification conflicts.
+Lecturers can create assignments with identifiers, titles, descriptions, and instructions. Assignment data is stored on disk under the server's assignment data directory. Students can upload PDFs, readable text/source files, and ZIP projects for Gemini-based review. The generated review is saved privately under that student's submission directory. Shared learning notes intended to be non-identifying are maintained separately and can inform subsequent reviews. A per-assignment queue serializes review updates to avoid concurrent modification conflicts. Assignment review privacy refers to the intended student-specific workflow, not secure authentication or protection against impersonation. Shared notes are intended to omit identifying information, but AI output and filtering do not guarantee this.
+
+PDFs up to 10 MiB are sent inline; larger PDFs use the Gemini Files API with upload retries. Other standalone files are decoded as text regardless of source extension; ZIP files are converted to a JSON manifest of paths/statuses and readable file contents by `server/assignment-content.js` using `yauzl`. Gemini is instructed to consider architecture and cross-file relationships, cite paths where useful, and not claim to execute code or inspect excluded files.
+
+Uploads are limited to 25 MiB; standalone readable text and combined ZIP text to 1 MiB (UTF-8 byte count); ZIP archives to 100 MiB declared expanded size and 3,000 entries. Text must be valid UTF-8 or BOM-marked UTF-16 without disallowed control characters. ZIP entries are read without extracting to disk; unsafe or duplicate paths are rejected, and symlinks, selected dependency/metadata directories, `.env` variants and selected key-file extensions are excluded. Entries with binary content or unsupported encoding are listed but not sent as content. Encrypted entries that would otherwise be read are rejected; excluded entries and directory entries are skipped before that check. These checks are not comprehensive binary or secret detection.
+
+Lecturers can confirm permanent deletion of an assignment through `DELETE /api/lectures/:code/assignments/:assignmentId`. The backend checks the lecturer role and assignment ID, rejects deletion with HTTP 409 when the assignment queue is occupied, and removes the assignment directory including saved reviews and shared notes. A queued submission rechecks the assignment creation timestamp before review.
 
 #### StudentRoster
 
@@ -474,6 +481,7 @@ sequenceDiagram
     participant API as Express HTTP API
     participant Files as Assignment Disk Storage
     participant Queue as Per-Assignment Queue
+    participant Parser as Assignment Content Module
     participant Gemini as Gemini API
 
     Lecturer->>UI: Enter assignment ID, title, and instructions
@@ -481,12 +489,15 @@ sequenceDiagram
     API->>API: Check lecturer role and validate assignment
     API->>Files: Persist assignment metadata and instructions
     API-->>UI: Assignment created
-    Student->>UI: Open assignment and choose document
+    Student->>UI: Open assignment and choose PDF, text/source file or ZIP
     UI->>API: POST /api/lectures/{code}/assignments/{id}/submissions
     API->>API: Validate student, file, assignment, Gemini configuration
     API->>Queue: Acquire assignment-specific review lock
     Queue->>Files: Read instructions and shared learning notes
-    Queue->>Gemini: Analyze submission against instructions
+    Queue->>Files: Recheck assignment creation timestamp
+    Queue->>Parser: Decode text or read ZIP when applicable
+    Parser-->>Queue: Readable content and ZIP manifest, or validation error
+    Queue->>Gemini: Analyze prepared content or PDF against instructions
     Gemini-->>Queue: Private review and suggested shared notes
     alt Review succeeds
         Queue->>Files: Save private student review
@@ -500,6 +511,16 @@ sequenceDiagram
         API-->>UI: HTTP error response
     end
     API->>API: Remove temporary uploaded submission file
+    Lecturer->>UI: Confirm permanent assignment deletion
+    UI->>API: DELETE /api/lectures/{code}/assignments/{id}
+    API->>API: Check lecturer role and assignment ID
+    alt Assignment queue occupied
+        API-->>UI: HTTP 409
+    else Assignment available for deletion
+        API->>Queue: Acquire assignment lock
+        Queue->>Files: Remove assignment directory, reviews and notes
+        API-->>UI: Deletion result
+    end
 ```
 
 Assignments and private reviews are stored on disk. The AI review uses assignment instructions as the authoritative evaluation criteria; shared notes are supplementary. The server serializes reviews per assignment to keep the shared notes and submission counters consistent.
@@ -516,7 +537,7 @@ Assignments and private reviews are stored on disk. The AI review uses assignmen
 - **Privacy:** Student attendance views are restricted; lecturer views contain named records. Assignment reviews are stored by student ID. Public anonymous questions should not be interpreted as anonymous to backend operators.
 - **Media lifecycle:** Attendance photos are stored as in-memory buffers. Recordings and assignment uploads use temporary disk files. Successfully processed recordings are deleted locally, while failed recording files may remain for retry.
 - **AI dependency:** Recording summaries and assignment reviews require configured access to Gemini and can fail due to external service errors or processing limits.
-- **Automated testing:** The project currently has 12 passing automated tests, including tests for chat separation, anonymous Q&A, lecture joining, poll behavior, text direction, and selected HTTP endpoints. A successful frontend production build has also been reported. These checks do not cover every workflow end-to-end.
+- **Automated testing:** **Verified baseline (November 30, 2026):** The local `npm test` execution passed all 49 tests across nine files, with 0 failures, 0 skipped, and 0 cancelled (1061.417702 ms). A previous frontend build succeeded; the latest build was not reverified. Successful AI generation, concurrent review/deletion protection, and browser-based workflows remain unverified by this suite.
 
 ## 5. Summary
 

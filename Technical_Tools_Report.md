@@ -30,7 +30,7 @@ The interface is intended for desktop and mobile browsers. Text-direction utilit
 
 **Vite 6** serves the React application during development and produces the optimized frontend build. The project uses `@vitejs/plugin-react` and the `vite build` command through the root npm build script.
 
-The most recent reported verification successfully built the frontend using Vite 6.4.6, transforming 1,616 modules.
+A previously reported verification successfully built the frontend using Vite 6.4.6, transforming 1,616 modules.
 
 ### 2.5 Lucide React
 
@@ -54,7 +54,7 @@ The backend uses built-in Node.js modules for HTTP server creation, filesystem o
 - Uploading, serving, replacing, and deleting lecture-hall attendance photographs.
 - Saving and managing attendance history and exporting attendance data.
 - Uploading lecture recordings and accessing their processing information.
-- Creating, retrieving, and managing assignments and student submissions.
+- Creating, retrieving, and deleting assignments, and managing student submissions.
 - Requesting AI-assisted assignment reviews and retrieving stored review information.
 
 The backend validates incoming requests and uses role checks appropriate to the prototype. These checks do not constitute production-grade authentication.
@@ -73,7 +73,7 @@ Socket.IO is used for:
 - Submitting photo-based attendance positions and synchronizing attendance information.
 - Sending updated lecture state and recording-processing information.
 
-The server validates chat categories and channels; anonymity is accepted for student questions and suggestions, not for regular messages. Anonymous posts are hidden from other participants by their displayed author name, but this is not a guarantee of anonymity from the backend.
+The server validates chat categories and channels; anonymity is accepted for student questions and suggestions, not for regular messages. Anonymous posts conceal the sender’s name from other participants through a generic displayed author label, but this is not a guarantee of anonymity from the backend.
 
 ### 3.4 CORS and Environment Configuration
 
@@ -91,7 +91,11 @@ The server validates chat categories and channels; anonymity is accepted for stu
 
 **Lecture recording summarization:** A lecturer uploads a supported audio or video recording. The backend sends the recording for analysis and requests a structured summary containing an overview, key points, definitions, lecture sections, and study material. Processing status and errors are exposed to the frontend.
 
-**Assignment review:** The system provides lecturers with assignment-management tools and allows students to submit supported documents for AI-assisted feedback. The backend provides the assignment instructions and submission to Gemini, then processes the structured review response. AI feedback is advisory and does not replace the lecturer's evaluation or establish an official grade.
+**Assignment review:** The system provides lecturers with assignment-management tools and allows students to submit PDFs, readable text/source files, and ZIP projects for AI-assisted feedback. The backend provides the assignment instructions and submission to Gemini, then processes the structured review response. AI feedback is advisory and does not replace the lecturer's evaluation or establish an official grade. Assignment review privacy refers to the intended student-specific workflow, not secure authentication or protection against impersonation. Shared notes are intended to omit identifying information, but AI output and filtering do not guarantee this.
+
+PDFs up to 10 MiB are sent inline; larger PDFs use the Gemini Files API with upload retries. Other standalone files are decoded as text regardless of source extension; ZIP files are converted to a JSON manifest of paths/statuses and readable file contents by `server/assignment-content.js` using `yauzl`. Gemini is instructed to consider architecture and cross-file relationships, cite paths where useful, and not claim to execute code or inspect excluded files.
+
+Lecturers can confirm permanent deletion of an assignment through `DELETE /api/lectures/:code/assignments/:assignmentId`. The backend checks the lecturer role and assignment ID, rejects deletion with HTTP 409 when the assignment queue is occupied, and removes the assignment directory including saved reviews and shared notes. A queued submission rechecks the assignment creation timestamp before review.
 
 Both workflows depend on Gemini service availability, model support, API quotas, and a valid API key. The backend contains model configuration, fallback choices, and retry-related handling; success cannot be guaranteed for every request.
 
@@ -113,7 +117,9 @@ The current server dependency declares `@google/genai` version `^2.32.0`.
 
 **Multer 2** handles multipart file uploads in the Express backend.
 
-It supports lecture recording uploads, attendance photograph uploads, and assignment submission uploads, with feature-specific restrictions on file types and sizes. For example, the current implementation limits attendance photographs to 20 MB and assignment submission files to 25 MB.
+It supports lecture recording uploads, attendance photograph uploads, and assignment submission uploads, with feature-specific restrictions on file types and sizes. For example, the current implementation limits attendance photographs to 20 MiB and assignment submission files to 25 MiB.
+
+**ZIP and text processing:** `yauzl` (`^3.2.0`) and Node.js `TextDecoder` are used in `server/assignment-content.js`. Uploads are limited to 25 MiB; standalone readable text and combined ZIP text to 1 MiB (UTF-8 byte count); ZIP archives to 100 MiB declared expanded size and 3,000 entries. Text must be valid UTF-8 or BOM-marked UTF-16 without disallowed control characters. ZIP entries are read without extracting to disk; unsafe or duplicate paths are rejected, and symlinks, selected dependency/metadata directories, `.env` variants and selected key-file extensions are excluded. Entries with binary content or unsupported encoding are listed but not sent as content. Encrypted entries that would otherwise be read are rejected; excluded entries and directory entries are skipped before that check. These checks are not comprehensive binary or secret detection.
 
 ### 5.2 Node.js File System and Temporary Storage
 
@@ -191,9 +197,9 @@ The root `dev` script uses **concurrently** to start the frontend and backend de
 
 The project uses **`node --test`** for automated testing, rather than requiring a separate test framework. Tests are located in the root `tests/` directory and are run using `npm test`.
 
-The expanded test suite covers text direction utilities, selected HTTP endpoints, lecture joining, chat validation and channel separation, anonymous posting restrictions, and poll authorization and voting behavior.
+The expanded suite covers text direction, HTTP endpoints, lecture joining, chat, polls, room isolation, participant lifecycle, attendance history, assignment management and review lookup, text and ZIP validation, recording request validation, and missing AI configuration.
 
-The most recent user-reported execution completed **12 tests with 12 passes, 0 failures, and 0 skipped tests**. This verifies the covered cases only; it does not establish complete test coverage of attendance, assignments, Gemini integration, or browser-based workflows.
+**Verified baseline (November 30, 2026):** The local `npm test` execution passed all 49 tests across nine files, with 0 failures, 0 skipped, and 0 cancelled (1061.417702 ms). A previous frontend build succeeded; the latest build was not reverified. Successful AI generation, concurrent review/deletion protection, and browser-based workflows remain unverified by this suite.
 
 ### 7.4 Production Build Verification
 
@@ -266,7 +272,7 @@ The frontend uploads a recording or assignment submission through HTTP. The back
 
 ## 9. Summary
 
-LectureHub currently uses **React, JavaScript, CSS, Vite, and Lucide React** for its browser interface; **Node.js, Express, Socket.IO, CORS, and Multer** for backend and real-time operations; and **Google Gemini through the GenAI SDK** for lecture summaries and assignment reviews.
+LectureHub currently uses **React, JavaScript, CSS, Vite, and Lucide React** for its browser interface; **Node.js, Express, Socket.IO, CORS, Multer, and yauzl** for backend and real-time operations; and **Google Gemini through the GenAI SDK** for lecture summaries and assignment reviews.
 
 The project also uses **local JSON files, temporary filesystem storage, npm, Git/GitHub, and Node.js's built-in test runner**. Together, these tools support the application's current chat, polling, attendance, assignment, and AI workflows while keeping the implementation accessible for a university software-engineering project.
 

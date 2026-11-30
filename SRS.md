@@ -2,8 +2,8 @@
 
 **Project:** LectureHub — University Lecture Companion Application  
 **Document type:** Software Requirements Specification  
-**Document status:** Initial requirements baseline (pre-implementation)  
-**Version:** 1.0  
+**Document status:** Revised requirements baseline (current prototype scope)  
+**Version:** 1.1  
 **Date:** November 2026
 
 ## Table of Contents
@@ -26,7 +26,7 @@
 
 ### 1.1 Purpose
 
-This document defines the functional and non-functional requirements for **LectureHub**, a proposed web-based application designed to improve communication, participation, and learning support during university lectures. It establishes a baseline for system design, implementation, and verification before development begins.
+This document defines the functional and non-functional requirements for **LectureHub**, a proposed web-based application designed to improve communication, participation, and learning support during university lectures. It establishes a revised baseline for system design, implementation, and verification, reflecting the expanded prototype scope.
 
 ### 1.2 Scope
 
@@ -141,8 +141,8 @@ LectureHub depends on a supported browser, a reachable backend service, the avai
 |---|---|
 | FR-17 | The system shall allow lecturers to create polls with a question and multiple answer options. |
 | FR-18 | The system shall display active polls to students in the corresponding lecture. |
-| FR-19 | The system shall allow students to submit one vote per poll within their active session. |
-| FR-20 | The system shall update displayed poll results in real time as votes are received. |
+| FR-19 | The system shall allow students to submit one vote per poll per socket connection. |
+| FR-20 | The system shall update poll results in real time; the interface shall display them to lecturers throughout voting and to students after voting or poll closure. |
 | FR-21 | The system shall allow lecturers to close polls. |
 | FR-22 | The system shall reject votes submitted after a poll is closed. |
 | FR-23 | The system shall restrict poll creation and closure to the Lecturer role within the prototype's role model. |
@@ -183,15 +183,22 @@ LectureHub depends on a supported browser, a reachable backend service, the avai
 |---|---|
 | FR-42 | The system shall allow lecturers to create assignments containing an identifier, title, description, and official instructions. |
 | FR-43 | The system shall display available assignments to students in the relevant lecture context. |
-| FR-44 | The system shall accept student submissions in PDF, TXT, and Markdown formats. |
+| FR-44 | The system shall accept PDFs, readable text files (including source code), and ZIP project archives within the supported limits. |
 | FR-45 | The system shall associate each submission and review with the selected assignment and student identifier. |
 | FR-46 | The system shall use the assignment instructions and submitted work as inputs to an AI-generated formative review. |
 | FR-47 | The system shall provide private review feedback containing an overview, strengths, weaknesses, and actionable improvement tips. |
 | FR-48 | The system shall prevent one student from retrieving another student's individual review through the intended student-facing workflow. |
-| FR-49 | After a successful review, the system shall derive general, non-identifying learning tips for reuse in future reviews of the same assignment. |
+| FR-49 | After a successful review, the system shall request generalized learning tips intended to omit identifying information for reuse in future reviews of the same assignment. |
 | FR-50 | The system shall maintain a persistent shared notes file for each assignment, named `<assignment-id>_notes.txt`. |
 | FR-51 | The system shall allow the lecturer to retrieve the assignment's shared learning notes. |
 | FR-52 | The system shall report upload, validation, and AI review failures clearly to the submitting student. |
+| FR-56 | The system shall allow lecturers to confirm permanent deletion of an assignment and its saved reviews and shared notes, and reject deletion while its review queue is occupied. |
+| FR-57 | The system shall provide Gemini with a ZIP project manifest and readable file contents with relative paths for cross-file review, without executing submitted code. |
+| FR-58 | The system shall enforce upload and archive limits, reject unsafe or duplicate archive paths, and exclude symlinks and selected dependency, metadata and secret files. |
+
+Assignment review privacy refers to the intended student-specific workflow, not secure authentication or protection against impersonation. Shared notes are intended to omit identifying information, but AI output and filtering do not guarantee this.
+
+Submission constraints: Uploads are limited to 25 MiB; standalone readable text and combined ZIP text to 1 MiB (UTF-8 byte count); ZIP archives to 100 MiB declared expanded size and 3,000 entries. Text must be valid UTF-8 or BOM-marked UTF-16 without disallowed control characters. ZIP entries are read without extracting to disk; unsafe or duplicate paths are rejected, and symlinks, selected dependency/metadata directories, `.env` variants and selected key-file extensions are excluded. Entries with binary content or unsupported encoding are listed but not sent as content. Encrypted entries that would otherwise be read are rejected; excluded entries and directory entries are skipped before that check. These checks are not comprehensive binary or secret detection.
 
 ### 3.7 Usability and Language Handling
 
@@ -224,7 +231,7 @@ The backend shall communicate with the Google Gemini API using a server-side API
 
 ### 4.4 File Interfaces
 
-- The application shall accept supported audio/video recordings and assignment documents.
+- The application shall accept supported audio/video recordings and PDF, readable text/source, and ZIP assignment submissions.
 - The application shall accept classroom photographs for attendance sessions.
 - The application shall generate CSV attendance exports and downloadable assignment notes.
 - Uploads shall be validated for permitted format and size according to configurable prototype limits.
@@ -250,7 +257,7 @@ The initial prototype may use in-memory state for active lecture interactions an
 
 ### 5.2 Data Lifecycle
 
-Transient lecture state may be lost on server restart. Saved attendance records, assignment definitions, shared notes, and individual reviews are expected to survive a restart. Temporary uploads shall be removed when they are no longer needed, subject to retry behavior and error handling.
+Transient lecture state may be lost on server restart. Saved attendance records, assignment definitions, shared notes, and individual reviews are expected to survive a restart unless explicitly deleted. Temporary uploads shall be removed when they are no longer needed, subject to retry behavior and error handling.
 
 ---
 
@@ -345,18 +352,22 @@ The following criteria define observable evidence that the initial prototype mee
 | AC-01 | A lecturer and two students can join the same lecture code and observe participant-count changes. | FR-01–FR-07 |
 | AC-02 | A message in Messages does not appear in Questions & Suggestions, and vice versa. | FR-08–FR-12 |
 | AC-03 | A student can submit an anonymous question displayed with a generic author label, while general messages do not offer anonymity. | FR-13–FR-15 |
-| AC-04 | A lecturer can create and close a poll; students can vote once per active session and see results update. | FR-17–FR-23 |
+| AC-04 | A lecturer can create and close a poll; students can vote once per socket connection per poll; lecturers see live results and students see results after voting or closure. | FR-17–FR-23 |
 | AC-05 | A lecturer can upload a hall photograph, inspect named student marks, correct attendance, and save the record. | FR-24–FR-30 |
 | AC-06 | A lecturer can reopen a saved attendance date, edit the record, and export CSV data. | FR-31–FR-34 |
 | AC-07 | A lecturer can upload a supported recording and obtain a structured AI summary when the provider succeeds. | FR-35–FR-41 |
-| AC-08 | A lecturer can create an assignment and a student can upload a supported document and receive private AI feedback. | FR-42–FR-48 |
+| AC-08 | A lecturer can create an assignment and a student can upload a PDF, readable text/source file, or ZIP project and receive student-specific AI feedback. | FR-42–FR-48 |
 | AC-09 | Generalized assignment notes persist and can be retrieved without exposing another student's individual review. | FR-49–FR-51, DR-04–DR-05 |
 | AC-10 | Core workflows remain usable in a mobile browser, including leaving a lecture session. | FR-53, NFR-13–NFR-14 |
 | AC-11 | Hebrew, English, and mixed-direction messages render legibly. | FR-54, NFR-15 |
 | AC-12 | Automated tests can be executed using a documented command, and a frontend production build can be generated. | NFR-17–NFR-19 |
 | AC-13 | Invalid requests and AI failures produce appropriate error feedback rather than false success states. | FR-16, FR-39, FR-52, NFR-04–NFR-06 |
+| AC-14 | A lecturer can confirm deletion of an idle assignment and its saved records; a student cannot delete it and a busy assignment rejects deletion. | FR-56 |
+| AC-15 | Readable source files and valid ZIP projects receive review feedback when Gemini succeeds; unsafe, unreadable or oversized submissions are rejected as applicable. | FR-44, FR-57–FR-58 |
 
 ### 8.1 Verification Methods
+
+The November 30, 2026 automated execution passed 49 of 49 tests. See [Testing Strategy](Testing_Strategy.md) for verified scenarios and remaining gaps; this does not establish that every acceptance criterion is satisfied. In particular, successful AI generation for recordings and each submission format, concurrent review/deletion protection, review privacy against impersonation, and browser/mobile workflows are not established by the reported automated run. The earlier frontend build does not verify the latest revision.
 
 Acceptance shall be evaluated using a combination of automated unit/integration tests, manual multi-browser interaction tests, mobile-browser checks, sample file uploads, and mocked or controlled AI-service responses where appropriate. A successful demonstration of a workflow does not by itself establish production-level security or reliability.
 
@@ -390,10 +401,11 @@ These may be considered in subsequent releases after validation of the core work
 | FR-35–FR-41 | Lecturer | Recording upload, AI summary, and failure handling |
 | FR-42–FR-52 | Lecturer, Student | Assignment creation, submission, private review, and shared notes |
 | FR-53–FR-55 | Lecturer, Student | Mobile usability, bidirectional text, and feedback |
+| FR-56–FR-58 | Lecturer, Student | Assignment deletion, project-aware review, and archive validation |
 | DR-01–DR-08 | Developer, Lecturer | Data persistence, separation, and handling |
 | NFR-01–NFR-19 | All stakeholders | Performance, resilience, privacy, compatibility, and testability |
 
-Detailed use-case scenarios, component responsibilities, diagrams, and test cases may be developed in the companion project documents after approval of this requirements baseline.
+Detailed use-case scenarios, component responsibilities, diagrams, and test cases may be developed in the companion project documents as part of verification of this revised requirements baseline.
 
 ---
 
@@ -409,10 +421,10 @@ Detailed use-case scenarios, component responsibilities, diagrams, and test case
 | Attendance mark | Student-selected position on a hall photograph used for lecturer review |
 | AI summary | Structured learning summary generated from a lecture recording |
 | AI assignment review | Formative feedback generated from an assignment submission and instructions |
-| Shared assignment notes | Generalized, non-identifying learning tips associated with an assignment |
+| Shared assignment notes | Generalized learning tips associated with an assignment, intended to omit identifying information |
 | Gemini API | External AI service used for recording analysis and assignment feedback |
 | Prototype | Initial demonstration system with documented security and operational limitations |
 
 ---
 
-**End of Software Requirements Specification — Initial Baseline**
+**End of Software Requirements Specification — Revised Baseline**

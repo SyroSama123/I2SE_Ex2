@@ -72,8 +72,8 @@ Responsibilities:
 
 - Let lecturers create polls with questions and multiple answer options.
 - Present active polls to students.
-- Submit votes and display aggregated results.
-- Prevent repeated votes for the same poll through server-side validation.
+- Submit votes and display aggregated results to lecturers throughout voting and to students after voting or poll closure.
+- Prevent repeated votes from the same socket connection for the same poll through server-side validation.
 - Let lecturers close a poll and distribute its final state.
 
 ### 2.5 Attendance Interface
@@ -127,11 +127,12 @@ Responsibilities:
 
 - Let lecturers create assignments with an identifier, title, description, and instructions.
 - List assignments associated with a lecture.
-- Let students upload supported submission files for AI feedback.
+- Let students upload PDFs, readable text/source files, or ZIP projects for AI feedback.
+- Let lecturers confirm permanent assignment deletion and download shared notes.
 - Display review results and a student's previous reviews.
 - Support assignment-related notes and review workflows provided by the backend.
 
-Assignment reviews are **AI-generated feedback**, not authoritative grading or a substitute for lecturer assessment.
+Assignment reviews are **AI-generated feedback**, not authoritative grading or a substitute for lecturer assessment. Assignment review privacy refers to the intended student-specific workflow, not secure authentication or protection against impersonation. Shared notes are intended to omit identifying information, but AI output and filtering do not guarantee this.
 
 ### 2.9 Text Direction Utilities and Presentation
 
@@ -156,7 +157,7 @@ Responsibilities:
 - Expose health and roster endpoints, including `GET /health` and `GET /api/students`.
 - Receive and validate recording, attendance-photo, and assignment uploads.
 - Provide attendance history actions and CSV exports.
-- Create and retrieve assignments, submissions, and AI reviews.
+- Create, list and delete assignments; accept submissions and retrieve AI reviews.
 - Handle recording processing and retry requests.
 - Apply input validation and prototype role-based restrictions.
 - Return structured success and error responses.
@@ -210,7 +211,7 @@ Responsibilities:
 
 - Validate lecturer-only poll creation and closing.
 - Validate poll options and student voting requests.
-- Track vote counts and prevent duplicate votes for the same poll.
+- Track vote counts and prevent duplicate votes from the same socket connection for the same poll.
 - Broadcast updated poll results and status.
 
 ### 3.6 Attendance and History Management
@@ -246,16 +247,24 @@ Responsibilities:
 
 ### 3.8 Assignment Management and AI Review
 
-**Technology:** Express, Multer, Node.js filesystem, Google GenAI SDK
+**Technology:** Express, Multer, Node.js filesystem, Google GenAI SDK, yauzl
+
+**Primary implementation:** `server/index.js` and `server/assignment-content.js`
 
 Responsibilities:
 
-- Create and list lecture-specific assignments.
+- Create, list and delete lecture-specific assignments.
 - Validate assignment IDs, instructions, and submission files.
 - Store assignment metadata and related notes in server-side files.
 - Accept student submissions and request Gemini-generated reviews.
 - Store and retrieve student-specific review history.
-- Handle review failures and protect student-specific results through the prototype's role and identity checks.
+- Handle review failures and scope student-specific results using the prototype's role and identity checks, without guaranteeing protection against impersonation.
+
+PDFs up to 10 MiB are sent inline; larger PDFs use the Gemini Files API with upload retries. Other standalone files are decoded as text regardless of source extension; ZIP files are converted to a JSON manifest of paths/statuses and readable file contents by `server/assignment-content.js` using `yauzl`. Gemini is instructed to consider architecture and cross-file relationships, cite paths where useful, and not claim to execute code or inspect excluded files.
+
+Uploads are limited to 25 MiB; standalone readable text and combined ZIP text to 1 MiB (UTF-8 byte count); ZIP archives to 100 MiB declared expanded size and 3,000 entries. Text must be valid UTF-8 or BOM-marked UTF-16 without disallowed control characters. ZIP entries are read without extracting to disk; unsafe or duplicate paths are rejected, and symlinks, selected dependency/metadata directories, `.env` variants and selected key-file extensions are excluded. Entries with binary content or unsupported encoding are listed but not sent as content. Encrypted entries that would otherwise be read are rejected; excluded entries and directory entries are skipped before that check. These checks are not comprehensive binary or secret detection.
+
+Lecturers can confirm permanent deletion of an assignment through `DELETE /api/lectures/:code/assignments/:assignmentId`. The backend checks the lecturer role and assignment ID, rejects deletion with HTTP 409 when the assignment queue is occupied, and removes the assignment directory including saved reviews and shared notes. A queued submission rechecks the assignment creation timestamp before review.
 
 Unlike the active chat and poll state, assignment-related data uses server-side filesystem storage.
 
@@ -320,7 +329,7 @@ flowchart TB
         State[Lecture and Participant State]
         AttendSvc[Attendance and History Logic]
         RecordSvc[Recording Processing]
-        AssignSvc[Assignment Review Logic]
+        AssignSvc[Assignment Management and Review Logic]
         Socket <--> State
         API <--> AttendSvc
         API <--> RecordSvc
@@ -366,8 +375,8 @@ flowchart TB
 
 1. A lecturer creates an assignment through the HTTP API.
 2. The backend validates and saves assignment metadata and instructions.
-3. A student uploads a supported submission for that assignment.
-4. The backend invokes Gemini with the assignment instructions and submission.
+3. A student uploads a PDF, readable text/source file, or ZIP project for that assignment.
+4. The backend prepares the submission (including a ZIP manifest and readable contents where applicable) and invokes Gemini with the assignment instructions.
 5. The resulting feedback is saved and made available to the student through the review interface.
 
 ### 5.3 Example: Saved Attendance Session
