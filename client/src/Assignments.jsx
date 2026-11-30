@@ -11,6 +11,7 @@ import {
   Plus,
   Sparkles,
   Upload,
+  Trash2,
 } from "lucide-react";
 import "./assignments.css";
 
@@ -22,6 +23,7 @@ export default function AssignmentsPanel({ server, code, role, studentId }) {
   const [selectedId, setSelectedId] = useState("");
   const [selectedFile, setSelectedFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -145,6 +147,24 @@ export default function AssignmentsPanel({ server, code, role, studentId }) {
     } finally {
       setCreating(false);
     }
+  };
+
+  const deleteAssignment = async (assignment) => {
+    if (!window.confirm(`Delete “${assignment.title}”? All saved reviews and shared notes will be permanently deleted.`)) return;
+    setDeleting(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`${server}/api/lectures/${encodeURIComponent(code)}/assignments/${encodeURIComponent(assignment.id)}`, {
+        method: "DELETE", headers: { "x-user-role": role },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Could not delete assignment.");
+      setAssignments(current => current.filter(item => item.id !== assignment.id));
+      setNotice(`Assignment “${assignment.title}” was deleted.`);
+      await loadAssignments(true);
+    } catch (err) { setError(err.message); }
+    finally { setDeleting(false); }
   };
 
   const submitAssignment = async (event) => {
@@ -305,7 +325,7 @@ export default function AssignmentsPanel({ server, code, role, studentId }) {
           <div className="assignment-list">
             {assignments.map((assignment) => (
               <article key={assignment.id} className={`assignment-item ${selectedId === assignment.id ? "selected" : ""}`}>
-                <button type="button" className="assignment-select" onClick={() => { setSelectedId(assignment.id); setReview(null); setSelectedFile(null); setError(""); }}>
+                <button type="button" className="assignment-select" disabled={submitting} onClick={() => { setSelectedId(assignment.id); setReview(null); setSelectedFile(null); setError(""); }}>
                   <span className="assignment-item-icon"><FileText size={18} /></span>
                   <span className="assignment-item-copy"><b>{assignment.title}</b><small><code>{assignment.id}</code>{assignment.description ? ` · ${assignment.description}` : ""}</small></span>
                   <span className="assignment-item-chevron">{selectedId === assignment.id ? "−" : "+"}</span>
@@ -315,6 +335,7 @@ export default function AssignmentsPanel({ server, code, role, studentId }) {
                     <span>{assignment.submissionCount || 0} submissions reviewed</span>
                     <span>{assignment.sharedNotesCount || 0} shared tips</span>
                     <button type="button" onClick={() => downloadNotes(assignment)}><Download size={14} /> Download {assignment.id}_notes.txt</button>
+                    <button className="assignment-delete" type="button" disabled={deleting} onClick={() => deleteAssignment(assignment)}><Trash2 size={14} /> Delete assignment</button>
                   </div>
                 )}
               </article>
@@ -337,13 +358,13 @@ export default function AssignmentsPanel({ server, code, role, studentId }) {
             <label className={`assignment-file-picker ${selectedFile ? "has-file" : ""}`} htmlFor="assignment-submission-file">
               <Upload size={20} />
               <b>{selectedFile ? selectedFile.name : "Choose your submission"}</b>
-              <span>{selectedFile ? `${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB` : "PDF, TXT or Markdown · Up to 25 MB"}</span>
-              <input id="assignment-submission-file" type="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" onChange={(event) => { setSelectedFile(event.target.files?.[0] || null); setReview(null); setError(""); }} />
+              <span>{selectedFile ? `${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB` : "PDF, text/source files or ZIP project · Up to 25 MB"}</span>
+              <input id="assignment-submission-file" type="file" disabled={submitting} onChange={(event) => { setSelectedFile(event.target.files?.[0] || null); setReview(null); setError(""); }} />
             </label>
             <button className="primary assignment-primary" type="submit" disabled={!selectedFile || submitting}>
               {submitting ? <><LoaderCircle className="assignment-spin" size={16} /> Reviewing your work...</> : <><Sparkles size={16} /> Submit for AI review</>}
             </button>
-            <p className="assignment-privacy-note">Your individual review is private. Only general, non-identifying learning tips are added to the shared notes for future students.</p>
+            <p className="assignment-privacy-note">Files are sent to Gemini for analysis. ZIP projects include readable files and structure; binaries and selected dependency/secret files are excluded. Readable text is limited to 1 MB. Remove confidential data before submitting. Shared notes are intended to contain only general, non-identifying tips.</p>
           </form>
         </div>
       )}

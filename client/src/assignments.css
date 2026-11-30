@@ -150,3 +150,6 @@
   .assignment-review-heading { align-items: flex-start; flex-wrap: wrap; }
   .review-ready { margin-left: 50px; }
 }
+
+.assignment-lecturer-meta button.assignment-delete { color: #a9433c; }
+.assignment-delete:disabled { opacity: .5; cursor: not-allowed; }
