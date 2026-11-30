@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LectureHub demo</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1224; }
+  #player { position: relative; height: 100%; display: flex; align-items: center; justify-content: center; }
+  video { width: 100%; height: 100%; object-fit: contain; background: #0b1224; }
+  #full {
+    position: absolute; top: 16px; right: 16px; padding: 10px 16px; border: 0; border-radius: 10px;
+    background: #2f66d0; color: #fff; font: 600 15px system-ui, sans-serif; cursor: pointer;
+  }
+  #full:hover { background: #3f78e6; }
+  #full:focus-visible { outline: 3px solid #fff; }
+  :fullscreen #full { display: none; }
+</style>
+</head>
+<body>
+<div id="player">
+  <video src="LectureHub_Demo.mp4" controls preload="metadata"></video>
+  <button id="full" type="button">Play full screen (F)</button>
+</div>
+<script>
+  const player = document.getElementById("player");
+  const video = player.querySelector("video");
+  async function toggle(play) {
+    if (document.fullscreenElement) return document.exitFullscreen();
+    try { await player.requestFullscreen(); } catch { /* blocked by the viewer */ }
+    if (play) video.play();
+  }
+  document.getElementById("full").addEventListener("click", () => toggle(true));
+  document.addEventListener("keydown", (e) => {
+    if (e.key.toLowerCase() === "f" && !e.ctrlKey && !e.metaKey && !e.altKey) toggle(false);
+  });
+</script>
+</body>
+</html>
